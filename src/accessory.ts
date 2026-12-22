@@ -1,0 +1,152 @@
+/**
+ * The Pi in HomeKit: one accessory with a service per thing it shows, as the
+ * settings choose:
+ *
+ * - Temperature: a temperature sensor with the CPU temperature
+ * - Alarm: a leak sensor that goes off when something is wrong
+ * - Fan: the Pi's own fan and how hard it is driven, if it has one
+ * - CPU and Memory: fans whose speed is the load, in %
+ * - Storage: a humidity sensor whose humidity is how full it is
+ */
+import type { API, Characteristic as CharacteristicType, PlatformAccessory, Service as ServiceType, WithUUID } from 'homebridge';
+
+import type { PiMonitor } from './monitor.ts';
+import { firmwareRevision } from './readings.ts';
+
+/** How long a fan someone tapped takes to go back. */
+const BOUNCE_MS = 1000;
+
+type FanKey = 'fan' | 'cpu' | 'memory';
+
+export class PiAccessory {
+  readonly #api: API;
+  readonly #accessory: PlatformAccessory;
+  readonly #monitor: PiMonitor;
+
+  constructor(api: API, accessory: PlatformAccessory, monitor: PiMonitor) {
+    this.#api = api;
+    this.#accessory = accessory;
+    this.#monitor = monitor;
+    this.#setUp();
+    monitor.on('update', () => this.refresh());
+  }
+
+  #setUp(): void {
+    const { Service, Characteristic } = this.#api.hap;
+    const sensors = this.#monitor.config.sensors;
+    this.#accessory
+      .getService(Service.AccessoryInformation)!
+      .setCharacteristic(Characteristic.Manufacturer, 'Raspberry Pi')
+      .setCharacteristic(Characteristic.Model, 'Raspberry Pi');
+    this.#service(Service.TemperatureSensor, 'temperature', 'Temperature', sensors.temperature);
+    this.#service(Service.LeakSensor, 'alarm', 'Alarm', sensors.alarm);
+    this.#fanService('cpu', 'CPU', sensors.cpu);
+    this.#fanService('memory', 'Memory', sensors.memory);
+    this.#service(Service.HumiditySensor, 'storage', 'Storage', sensors.storage);
+    if (!sensors.fan) {
+      this.#fanService('fan', 'Fan', false);
+    }
+  }
+
+  /** Brings every service up to what the monitor knows. */
+  refresh(): void {
+    const { Service, Characteristic } = this.#api.hap;
+    const { readings, problems, config } = this.#monitor;
+    if (!readings) {
+      return;
+    }
+    // Only now is it known whether there is a fan.
+    if (config.sensors.fan) {
+      this.#fanService('fan', 'Fan', readings.fan !== undefined);
+    }
+
+    const info = this.#accessory.getService(Service.AccessoryInformation)!;
+    if (readings.model) {
+      info.updateCharacteristic(Characteristic.Model, readings.model);
+    }
+    if (readings.serial) {
+      info.updateCharacteristic(Characteristic.SerialNumber, readings.serial);
+    }
+    const firmware = firmwareRevision(readings.system);
+    if (firmware) {
+      info.updateCharacteristic(Characteristic.FirmwareRevision, firmware);
+    }
+
+    const temperature = this.#find(Service.TemperatureSensor, 'temperature');
+    temperature?.updateCharacteristic(Characteristic.StatusActive, readings.temperature !== undefined);
+    if (readings.temperature !== undefined) {
+      temperature?.updateCharacteristic(Characteristic.CurrentTemperature, readings.temperature);
+    }
+    const storage = this.#find(Service.HumiditySensor, 'storage');
+    storage?.updateCharacteristic(Characteristic.StatusActive, readings.storage !== undefined);
+    if (readings.storage) {
+      storage?.updateCharacteristic(Characteristic.CurrentRelativeHumidity, readings.storage.usedPercent);
+    }
+    this.#find(Service.LeakSensor, 'alarm')?.updateCharacteristic(
+      Characteristic.LeakDetected,
+      problems.length ? Characteristic.LeakDetected.LEAK_DETECTED : Characteristic.LeakDetected.LEAK_NOT_DETECTED,
+    );
+    for (const key of ['fan', 'cpu', 'memory'] as const) {
+      const fan = this.#find(Service.Fanv2, key);
+      if (fan) {
+        const { active, speed } = this.#fan(key);
+        fan.updateCharacteristic(Characteristic.Active, active);
+        fan.updateCharacteristic(Characteristic.RotationSpeed, speed);
+      }
+    }
+  }
+
+  /** The Pi's fan is on while it turns; a load is always on, at 1 % at least, as at 0 % the Home app shows a fan off. */
+  #fan(key: FanKey): { active: number; speed: number } {
+    const readings = this.#monitor.readings;
+    if (key === 'fan') {
+      const fan = readings?.fan;
+      return fan && fan.rpm > 0 ? { active: 1, speed: Math.max(1, fan.drive) } : { active: 0, speed: 0 };
+    }
+    const load = readings?.[key];
+    return load === undefined ? { active: 0, speed: 0 } : { active: 1, speed: Math.max(1, load) };
+  }
+
+  /** A fan that shows something; tapping it changes nothing, so it goes back. */
+  #fanService(key: FanKey, name: string, wanted: boolean): void {
+    const { Service, Characteristic } = this.#api.hap;
+    const fan = this.#service(Service.Fanv2, key, name, wanted);
+    fan?.getCharacteristic(Characteristic.Active).onSet(() => this.#bounce(fan, Characteristic.Active, () => this.#fan(key).active));
+    fan?.getCharacteristic(Characteristic.RotationSpeed).onSet(() => this.#bounce(fan, Characteristic.RotationSpeed, () => this.#fan(key).speed));
+  }
+
+  #find(type: WithUUID<typeof ServiceType>, subtype: string): ServiceType | undefined {
+    return this.#accessory.getServiceById(type, subtype);
+  }
+
+  /**
+   * The service of *type* and *subtype*, added if it is *wanted* and not
+   * there, removed if it is there and not wanted. Named with
+   * ConfiguredName, which is what the Home app shows; one the user renamed
+   * in the Home app keeps its name.
+   */
+  #service(type: WithUUID<typeof ServiceType>, subtype: string, name: string, wanted: boolean): ServiceType | undefined {
+    const { Characteristic } = this.#api.hap;
+    const existing = this.#find(type, subtype);
+    if (!wanted) {
+      if (existing) {
+        this.#accessory.removeService(existing);
+      }
+      return undefined;
+    }
+    if (existing) {
+      return existing;
+    }
+    const service = this.#accessory.addService(type, name, subtype);
+    if (!service.testCharacteristic(Characteristic.ConfiguredName)) {
+      service.addOptionalCharacteristic(Characteristic.ConfiguredName);
+    }
+    service.setCharacteristic(Characteristic.ConfiguredName, name);
+    return service;
+  }
+
+  /** Puts a characteristic someone changed back to what it shows, a moment later. */
+  #bounce(service: ServiceType, characteristic: WithUUID<new () => CharacteristicType>, value: () => number): void {
+    setTimeout(() => service.updateCharacteristic(characteristic, value()), BOUNCE_MS);
+  }
+}

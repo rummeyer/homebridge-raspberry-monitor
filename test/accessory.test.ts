@@ -1,0 +1,108 @@
+/**
+ * The HomeKit side, against HAP-NodeJS itself, so the values are the ones
+ * HomeKit sees.
+ */
+import assert from 'node:assert/strict';
+import { after, test } from 'node:test';
+
+import * as hap from '@homebridge/hap-nodejs';
+import type { API, PlatformAccessory } from 'homebridge';
+
+import { PiAccessory } from '../src/accessory.ts';
+import { PiMonitor } from '../src/monitor.ts';
+import { config, readings, testLog } from './helpers.ts';
+
+const { Characteristic, Service } = hap;
+const api = { hap } as unknown as API;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const keepAlive = setInterval(() => {}, 1000);
+after(() => clearInterval(keepAlive));
+
+const platformAccessory = () => new hap.Accessory('Raspberry Pi', hap.uuid.generate('pi')) as unknown as PlatformAccessory;
+
+function setUp(raw: Record<string, unknown> = {}, accessory = platformAccessory()) {
+  const pi = { now: readings() };
+  const log = testLog();
+  const monitor = new PiMonitor(config(raw), log, { read: async () => pi.now });
+  new PiAccessory(api, accessory, monitor);
+  return { pi, log, monitor, accessory };
+}
+
+const value = (accessory: PlatformAccessory, type: typeof Service.Switch, subtype: string, characteristic: typeof Characteristic.On) =>
+  accessory.getServiceById(type, subtype)?.getCharacteristic(characteristic).value;
+
+test('the readings reach their characteristics', async () => {
+  const { accessory, monitor } = setUp();
+  await monitor.poll();
+  assert.deepEqual(accessory.services.filter((service) => service.subtype).map((service) => `${service.constructor.name}:${service.subtype}`).sort(), [
+    'Fanv2:cpu', 'Fanv2:fan', 'Fanv2:memory', 'HumiditySensor:storage', 'LeakSensor:alarm', 'TemperatureSensor:temperature',
+  ]);
+  assert.equal(Number(value(accessory, Service.TemperatureSensor, 'temperature', Characteristic.CurrentTemperature)).toFixed(1), '59.9');
+  assert.equal(value(accessory, Service.TemperatureSensor, 'temperature', Characteristic.StatusActive), true);
+  assert.equal(value(accessory, Service.Fanv2, 'fan', Characteristic.Active), 1);
+  assert.equal(value(accessory, Service.Fanv2, 'fan', Characteristic.RotationSpeed), 49);
+  assert.equal(value(accessory, Service.Fanv2, 'cpu', Characteristic.RotationSpeed), 7);
+  assert.equal(value(accessory, Service.Fanv2, 'memory', Characteristic.RotationSpeed), 31);
+  assert.equal(value(accessory, Service.HumiditySensor, 'storage', Characteristic.CurrentRelativeHumidity), 61);
+  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 0);
+  assert.equal(accessory.getServiceById(Service.LeakSensor, 'alarm')!.getCharacteristic(Characteristic.ConfiguredName).value, 'Alarm');
+  const info = accessory.getService(Service.AccessoryInformation)!;
+  assert.equal(info.getCharacteristic(Characteristic.Model).value, 'Raspberry Pi 5 Model B Rev 1.0');
+  assert.equal(info.getCharacteristic(Characteristic.FirmwareRevision).value, '12.0.0');
+});
+
+test('a stopped fan sets off the alarm, logged once, and it ends', async () => {
+  const { accessory, monitor, pi, log } = setUp();
+  for (const second of [1, 16, 31, 46]) {
+    pi.now = readings({ at: second * 1000, fan: { rpm: 0, drive: 100 } });
+    await monitor.poll();
+  }
+  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 1);
+  assert.equal(value(accessory, Service.Fanv2, 'fan', Characteristic.Active), 0);
+  pi.now = readings({ at: 61_000 });
+  await monitor.poll();
+  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 0);
+  assert.deepEqual(log.lines, ['warn: Alarm: The fan does not turn', 'info: Alarm over']);
+});
+
+test('without a fan there is no Fan, also not one from before', async () => {
+  const { accessory, monitor, pi } = setUp();
+  await monitor.poll();
+  assert.ok(accessory.getServiceById(Service.Fanv2, 'fan'));
+  pi.now = readings({ fan: undefined });
+  await monitor.poll();
+  assert.equal(accessory.getServiceById(Service.Fanv2, 'fan'), undefined);
+});
+
+test('what is switched off in the settings is not there, and is removed from a cached accessory', async () => {
+  const first = setUp();
+  await first.monitor.poll();
+  const { accessory, monitor } = setUp({ sensors: { fan: false, cpu: false, alarm: false } }, first.accessory);
+  await monitor.poll();
+  assert.equal(accessory.getServiceById(Service.Fanv2, 'fan'), undefined);
+  assert.equal(accessory.getServiceById(Service.Fanv2, 'cpu'), undefined);
+  assert.equal(accessory.getServiceById(Service.LeakSensor, 'alarm'), undefined);
+  assert.ok(accessory.getServiceById(Service.Fanv2, 'memory'));
+});
+
+test('a fan someone tapped goes back', async () => {
+  const { accessory, monitor } = setUp();
+  await monitor.poll();
+  const active = accessory.getServiceById(Service.Fanv2, 'cpu')!.getCharacteristic(Characteristic.Active);
+  await active.handleSetRequest(0);
+  assert.equal(active.value, 0);
+  await wait(1100);
+  assert.equal(active.value, 1);
+});
+
+test('a machine without a temperature says so, and the sensor is not active', async () => {
+  const { accessory, monitor, pi, log } = setUp();
+  pi.now = { at: 1 };
+  monitor.start(60_000);
+  await monitor.poll();
+  await wait(0);
+  monitor.stop();
+  assert.equal(value(accessory, Service.TemperatureSensor, 'temperature', Characteristic.StatusActive), false);
+  assert.match(log.lines[0]!, /^warn: No CPU temperature/);
+});

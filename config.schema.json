@@ -1,0 +1,171 @@
+{
+  "pluginAlias": "RaspberryMonitor",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Shows the Raspberry Pi Homebridge runs on in HomeKit — temperature, fan, CPU and memory load, storage — and sets off an alarm when the fan stops, it gets too hot, the power supply is too weak or the storage is nearly full. Nothing to install on the Pi. Run it as a child bridge.",
+  "customUi": true,
+  "customUiPath": "./homebridge-ui",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "placeholder": "Raspberry Pi",
+        "description": "The accessory's name in HomeKit when it is first added, and on the dashboard."
+      },
+      "sensors": {
+        "title": "Accessories",
+        "type": "object",
+        "properties": {
+          "temperature": {
+            "title": "Temperature — the CPU temperature",
+            "type": "boolean",
+            "default": true
+          },
+          "alarm": {
+            "title": "Alarm — a leak sensor that goes off when something is wrong",
+            "type": "boolean",
+            "default": true
+          },
+          "fan": {
+            "title": "Fan — the Pi's own fan and its speed, if it has one",
+            "type": "boolean",
+            "default": true
+          },
+          "cpu": {
+            "title": "CPU — a fan whose speed is the CPU load",
+            "type": "boolean",
+            "default": true
+          },
+          "memory": {
+            "title": "Memory — a fan whose speed is the memory in use",
+            "type": "boolean",
+            "default": true
+          },
+          "storage": {
+            "title": "Storage — a humidity sensor showing how full the SD card or SSD is",
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "alarms": {
+        "title": "Alarm",
+        "type": "object",
+        "properties": {
+          "fan": {
+            "title": "The fan stops though it should turn",
+            "type": "boolean",
+            "default": true
+          },
+          "heat": {
+            "title": "The CPU gets too hot",
+            "type": "boolean",
+            "default": true
+          },
+          "power": {
+            "title": "The power supply is too weak",
+            "type": "boolean",
+            "default": true
+          },
+          "storage": {
+            "title": "The storage is nearly full",
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
+      "maxTemperature": {
+        "title": "Too hot from (°C)",
+        "type": "integer",
+        "placeholder": "80",
+        "description": "80 if empty. The Pi slows itself down from about 80 °C."
+      },
+      "maxStorage": {
+        "title": "Nearly full from (%)",
+        "type": "integer",
+        "placeholder": "90",
+        "description": "90 if empty."
+      },
+      "pollSeconds": {
+        "title": "Read every (s)",
+        "type": "integer",
+        "placeholder": "15",
+        "description": "How often the Pi is read; 15 if empty, at least 5."
+      },
+      "dashboard": {
+        "title": "Dashboard",
+        "type": "boolean",
+        "default": false,
+        "description": "A page with everything the Pi reads, without login."
+      },
+      "dashboardPort": {
+        "title": "Dashboard port",
+        "type": "integer",
+        "placeholder": "8585",
+        "description": "The port of the dashboard; 8585 if empty."
+      }
+    }
+  },
+  "layout": [
+    "name",
+    {
+      "type": "fieldset",
+      "title": "Accessories",
+      "expandable": true,
+      "items": [
+        "sensors.temperature",
+        "sensors.alarm",
+        "sensors.fan",
+        "sensors.cpu",
+        "sensors.memory",
+        "sensors.storage"
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Alarm",
+      "expandable": true,
+      "items": [
+        "alarms.fan",
+        "alarms.heat",
+        "alarms.power",
+        "alarms.storage",
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            "maxTemperature",
+            "maxStorage"
+          ]
+        }
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "General",
+      "expandable": true,
+      "items": [
+        "pollSeconds",
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            {
+              "type": "section",
+              "flex": "1 1 50%",
+              "items": [
+                "dashboard"
+              ]
+            },
+            {
+              "key": "dashboardPort",
+              "flex": "1 1 50%"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
