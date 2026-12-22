@@ -53,10 +53,18 @@ export class PiAccessory {
       .getService(Service.AccessoryInformation)!
       .setCharacteristic(Characteristic.Manufacturer, 'Raspberry Pi')
       .setCharacteristic(Characteristic.Model, 'Raspberry Pi');
-    this.#service(Service.TemperatureSensor, 'temperature', 'Temperature', sensors.temperature);
-    this.#service(Service.LeakSensor, 'alarm', 'Alarm', sensors.alarm);
+    // The Home app seems to show an accessory as its first part, and the order
+    // is settled when it is new: so the fan is there before it is known whether
+    // there is one, and goes with the first reading if not.
+    if (!sensors.fan) {
+      this.#fanService('fan', 'Fan Speed', false);
+    } else if (this.#accessory.services.length === 1) {
+      this.#fanService('fan', 'Fan Speed', true);
+    }
     this.#fanService('cpu', 'CPU', sensors.cpu);
     this.#fanService('memory', 'Memory', sensors.memory);
+    this.#service(Service.TemperatureSensor, 'temperature', 'Temperature', sensors.temperature);
+    this.#service(Service.LeakSensor, 'alarm', 'Alarm', sensors.alarm);
     this.#service(Service.HumiditySensor, 'storage', 'Storage', sensors.storage);
     const restart = this.#service(Service.Switch, 'restart', 'Restart', sensors.restart);
     restart?.updateCharacteristic(Characteristic.On, false);
@@ -74,9 +82,6 @@ export class PiAccessory {
     this.#setUpScripts();
     if (!sensors.updates) {
       this.#service(Service.OccupancySensor, 'updates', 'Updates', false);
-    }
-    if (!sensors.fan) {
-      this.#fanService('fan', 'Fan Speed', false);
     }
     this.#choosePrimary();
   }
@@ -146,7 +151,7 @@ export class PiAccessory {
       this.#find(Service.HumiditySensor, 'storage')?.updateCharacteristic(Characteristic.StatusActive, false);
       return;
     }
-    // Only now is it known whether there is a fan.
+    // Only now is it known for sure whether there is a fan.
     if (config.sensors.fan) {
       this.#fanService('fan', 'Fan Speed', readings.fan !== undefined);
       this.#choosePrimary();

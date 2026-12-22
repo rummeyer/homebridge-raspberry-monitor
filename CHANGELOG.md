@@ -8,8 +8,9 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
-- Fan Speed is the accessory's main part, or CPU on a Pi without a fan, rather
-  than the temperature.
+- Fan Speed is the accessory's first and main part, or CPU on a Pi without a
+  fan, rather than the temperature. For the new order the Home app sees each Pi
+  as a new accessory: its room, names and automations have to be set once more.
 
 ## [0.4.2] — 2026-12-22
 

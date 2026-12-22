@@ -52,17 +52,18 @@ export class RaspberryMonitorPlatform implements DynamicPlatformPlugin {
   async #launch(): Promise<void> {
     const keep = new Set<string>();
     for (const config of this.#config.pis) {
-      const uuid = this.#api.hap.uuid.generate(`${PLUGIN_NAME}:${placeOf(config)}`);
+      const uuid = this.#api.hap.uuid.generate(`${PLUGIN_NAME}:pi:${placeOf(config)}`);
       keep.add(uuid);
-      let accessory = this.#cached.get(uuid);
-      if (!accessory) {
-        accessory = new this.#api.platformAccessory(config.name, uuid);
-        this.#api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
-      }
+      const cached = this.#cached.get(uuid);
+      const accessory = cached ?? new this.#api.platformAccessory(config.name, uuid);
       const pi = this.#pi(config, accessory);
       const monitor = new PiMonitor(config, this.#log, pi);
       this.#monitors.push(monitor);
       new PiAccessory(this.#api, accessory, monitor);
+      // With its parts already there, in their order.
+      if (!cached) {
+        this.#api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
+      }
       monitor.start(this.#config.pollSeconds * 1000);
       // Another Pi may be off now; it says so when the button is pressed.
       if (!config.host && (config.sensors.restart || (this.#config.dashboard && this.#config.dashboardRestart)) && !(await pi.mayRestart())) {

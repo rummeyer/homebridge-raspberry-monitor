@@ -267,3 +267,16 @@ test('the main part is the fan, without one the CPU load, and only ever one', as
   await monitor.poll();
   assert.deepEqual(main(accessory), ['fan']);
 });
+
+test('the fan comes first in a new accessory, and one that has none is not given it at each start', async () => {
+  const order = (accessory: ReturnType<typeof platformAccessory>) => accessory.services.slice(1).map((service) => service.subtype);
+  const accessory = platformAccessory();
+  const start = () => new PiMonitor(config(), testLog(), fakePi(() => readings({ fan: undefined })));
+  const monitor = start();
+  new PiAccessory(api, accessory, monitor);
+  assert.deepEqual(order(accessory), ['fan', 'cpu', 'memory', 'temperature', 'alarm', 'storage']);
+  await monitor.poll();
+  assert.deepEqual(order(accessory), ['cpu', 'memory', 'temperature', 'alarm', 'storage']);
+  new PiAccessory(api, accessory, start());
+  assert.equal(order(accessory).includes('fan'), false);
+});
