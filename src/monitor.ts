@@ -8,14 +8,16 @@ import type { Logging } from 'homebridge';
 
 import { AlarmTracker } from './alarm.ts';
 import type { Reason } from './alarm.ts';
-import type { PiConfig } from './config.ts';
+import type { PiConfig, Script } from './config.ts';
 import type { Pi } from './pi.ts';
 import type { Readings } from './readings.ts';
 
-const REASONS: Reason[] = ['fan', 'heat', 'power', 'storage', 'offline'];
+const REASONS: Reason[] = ['fan', 'heat', 'power', 'storage', 'offline', 'script'];
 
 /** How long a restart may take before it no longer counts as one. */
 export const RESTART_MS = 5 * 60_000;
+/** How often to look for updates. */
+export const UPDATES_EVERY_MS = 60 * 60_000;
 
 /** What the dashboard is sent about one Pi; the login and the serial number stay here. */
 export interface PiSnapshot {
@@ -29,9 +31,13 @@ export interface PiSnapshot {
   /** Which reasons the alarm has, for the tiles to mark. */
   reasons: Reason[];
   restarting: boolean;
+  /** How many updates are waiting, if known. */
+  updates?: number;
+  /** The scripts, by name; what they run stays here. */
+  scripts: { name: string; running: boolean }[];
 }
 
-export type PiSource = Pick<Pi, 'read' | 'restart' | 'close'>;
+export type PiSource = Pick<Pi, 'read' | 'restart' | 'run' | 'updates' | 'close'>;
 
 export class PiMonitor extends EventEmitter<{ update: [] }> {
   readonly config: PiConfig;
@@ -39,10 +45,15 @@ export class PiMonitor extends EventEmitter<{ update: [] }> {
   /** Why the last reading failed, if it did. */
   error: string | undefined;
 
+  /** How many updates are waiting; undefined until known. */
+  updates: number | undefined;
+
   readonly #log: Logging;
   readonly #pi: PiSource;
   readonly #alarm: AlarmTracker;
   readonly #now: () => number;
+  readonly #running = new Set<string>();
+  #lookedAt: number | undefined;
   #restartedAt: number | undefined;
   #timer: NodeJS.Timeout | undefined;
   #polling: Promise<void> | undefined;
@@ -101,6 +112,48 @@ export class PiMonitor extends EventEmitter<{ update: [] }> {
     this.emit('update');
   }
 
+  isRunning(script: Script): boolean {
+    return this.#running.has(script.name);
+  }
+
+  /** Runs *script* to its end, one at a time each; how that went is in the log and the alarm, not thrown. */
+  async runScript(script: Script): Promise<void> {
+    if (this.isRunning(script)) {
+      return;
+    }
+    const { name } = script;
+    this.#running.add(name);
+    this.#log.info(`${this.config.name}: ${name} started`);
+    this.#noteAlarm(() => this.#alarm.script(name, undefined, this.#now()));
+    this.emit('update');
+    let error: string | undefined;
+    try {
+      await this.#pi.run(script);
+      this.#log.info(`${this.config.name}: ${name} done`);
+    } catch (caught) {
+      error = (caught as Error).message;
+      this.#log.error(`${this.config.name}: ${name} failed: ${error}`);
+    }
+    this.#running.delete(name);
+    this.#noteAlarm(() => this.#alarm.script(name, error, this.#now()));
+    this.emit('update');
+    await this.lookForUpdates();
+  }
+
+  /** Asks how many updates are waiting; keeps what was known if that fails. */
+  async lookForUpdates(): Promise<void> {
+    if (!this.config.sensors.updates) {
+      return;
+    }
+    this.#lookedAt = this.#now();
+    try {
+      this.updates = await this.#pi.updates();
+      this.emit('update');
+    } catch {
+      // The readings say why it does not answer.
+    }
+  }
+
   snapshot(): PiSnapshot {
     const { serial: _serial, ...readings } = this.readings ?? ({} as Readings);
     return {
@@ -111,6 +164,8 @@ export class PiMonitor extends EventEmitter<{ update: [] }> {
       problems: this.problems,
       reasons: this.#reasons(),
       restarting: this.restarting,
+      updates: this.updates,
+      scripts: this.config.scripts.map((script) => ({ name: script.name, running: this.isRunning(script) })),
     };
   }
 
@@ -119,7 +174,6 @@ export class PiMonitor extends EventEmitter<{ update: [] }> {
   }
 
   async #round(): Promise<void> {
-    const before = this.#reasons();
     try {
       const readings = await this.#pi.read();
       const first = this.readings === undefined;
@@ -130,7 +184,7 @@ export class PiMonitor extends EventEmitter<{ update: [] }> {
         this.#log.info(`${this.config.name}: answers again`);
       }
       this.error = undefined;
-      this.#alarm.update(readings);
+      this.#noteAlarm(() => this.#alarm.update(readings));
     } catch (error) {
       const message = (error as Error).message;
       // Only a new reason is worth a line, and none while it restarts.
@@ -138,16 +192,25 @@ export class PiMonitor extends EventEmitter<{ update: [] }> {
         this.#log.warn(`${this.config.name}: could not be read: ${message}`);
       }
       this.error = message;
-      this.#alarm.silent(this.#now());
+      this.#noteAlarm(() => this.#alarm.silent(this.#now()));
     }
     this.#endRestart();
+    this.emit('update');
+    if (this.online && (this.#lookedAt === undefined || this.#now() - this.#lookedAt >= UPDATES_EVERY_MS)) {
+      void this.lookForUpdates();
+    }
+  }
+
+  /** Does *change* to the alarm and logs if it went off for a new reason, or is over. */
+  #noteAlarm(change: () => void): void {
+    const before = this.#reasons();
+    change();
     const now = this.#reasons();
     if (now.some((reason) => !before.includes(reason))) {
       this.#log.warn(`${this.config.name}: alarm: ${this.problems.join('; ')}`);
     } else if (before.length && !now.length) {
       this.#log.info(`${this.config.name}: alarm over`);
     }
-    this.emit('update');
   }
 
   #introduce(r: Readings): void {

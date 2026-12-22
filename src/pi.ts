@@ -5,6 +5,7 @@
  * `vcgencmd`, as in a container — is left undefined.
  */
 import { cpuLoad, readCpuTimes, readFan, readMemory, readNumber, readStorage, readString, readSystem, readTemperature, readThrottled, readUptime } from './readings.ts';
+import type { Script } from './config.ts';
 import type { CpuTimes, Readings } from './readings.ts';
 import { ConnectionLost } from './shell.ts';
 import type { Shell } from './shell.ts';
@@ -47,15 +48,32 @@ export function parts(output: string): Record<string, string> {
 
 export const NOT_ALLOWED = 'may not be restarted: give the user the right as the README says under "Restarting a Pi"';
 
+export const NOT_ALLOWED_SCRIPT = 'may not run as administrator: give the user the right as the README says under "Scripts"';
+
+/** How long a script may take. */
+export const SCRIPT_MS = 60 * 60_000;
+/** How long the question for updates may take, on a slow Pi. */
+const UPDATES_MS = 3 * 60_000;
+
+/** Runs *command* and writes how it ended and the last lines it wrote, whatever that was. */
+export const wrapped = (command: string): string => `export LC_ALL=C
+out=$( { ${command}
+} 2>&1 )
+printf '@@ exit\\n%s\\n@@ output\\n' "$?"
+printf '%s\\n' "$out" | tail -n 5`;
+
 export class Pi {
   readonly #shell: Shell;
+  /** Another connection for what takes long, so a reading that gets no answer does not cut it off. */
+  readonly #slow: Shell;
   readonly #password?: string;
   readonly #script: string;
   readonly #now: () => number;
   #cpu: CpuTimes | undefined;
 
-  constructor(shell: Shell, { password, root = '', now = Date.now }: { password?: string; root?: string; now?: () => number } = {}) {
+  constructor(shell: Shell, { password, root = '', now = Date.now, slow = shell }: { password?: string; root?: string; now?: () => number; slow?: Shell } = {}) {
     this.#shell = shell;
+    this.#slow = slow;
     this.#password = password;
     this.#script = script(root);
     this.#now = now;
@@ -102,7 +120,27 @@ export class Pi {
     }
   }
 
+  /** Runs a script to its end; fails with the last line it wrote if it did. */
+  async run({ command, sudo }: Script): Promise<void> {
+    const withPassword = sudo && this.#password;
+    // -n: fail rather than wait for a password nobody types
+    const full = sudo ? `sudo ${withPassword ? '-S -p ""' : '-n'} ${command}` : command;
+    const got = parts(await this.#slow.run(wrapped(full), withPassword ? `${this.#password}\n` : '', SCRIPT_MS));
+    const code = got.exit?.trim();
+    if (code !== '0') {
+      const line = got.output?.trim().split('\n').at(-1)?.trim() ?? '';
+      throw new Error(/^sudo: /.test(line) && !withPassword ? NOT_ALLOWED_SCRIPT : line.slice(0, 200) || `it ended with ${code}`);
+    }
+  }
+
+  /** How many packages have an update waiting, as of the last `apt update`, which Raspberry Pi OS does daily; undefined without apt. */
+  async updates(): Promise<number | undefined> {
+    const output = await this.#slow.run('LC_ALL=C apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null || echo none', '', UPDATES_MS);
+    return /^none$/m.test(output) ? undefined : (output.match(/^Inst /gm)?.length ?? 0);
+  }
+
   close(): void {
     this.#shell.close();
+    this.#slow.close();
   }
 }

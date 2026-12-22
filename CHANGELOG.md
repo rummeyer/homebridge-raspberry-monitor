@@ -15,5 +15,7 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
   turn, the CPU gets too hot, the power supply is too weak, the storage is
   nearly full or another Pi does not answer.
 - A dashboard in the Home look, and a settings page.
+- Scripts of your own as switches, and as buttons on the dashboard.
+- An occupancy sensor for waiting updates, off at first.
 - Restarting a Pi, from a button on the dashboard or a switch in HomeKit; both
   off at first.

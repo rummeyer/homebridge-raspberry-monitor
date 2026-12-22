@@ -12,7 +12,7 @@ test('an empty config is the Pi Homebridge runs on, with all defaults', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(config)), {
     pis: [{
       name: 'Raspberry Pi', host: '', port: 22, username: '', privateKey: '', hostKey: '',
-      sensors: DEFAULT_SENSORS, alarms: DEFAULT_ALARMS, maxTemperature: 80, maxStorage: 90,
+      sensors: DEFAULT_SENSORS, alarms: DEFAULT_ALARMS, scripts: [], maxTemperature: 80, maxStorage: 90,
     }],
     pollSeconds: 15, dashboard: false, dashboardPort: 8585, dashboardRestart: false,
   });
@@ -50,4 +50,11 @@ test('whole numbers in their range only', () => {
   for (const value of [0, 11, 5.5, '', 'x', null, undefined]) {
     assert.equal(wholeIn(value, 1, 10, 7), 7);
   }
+});
+
+test('scripts: those with a name and a command, each name once', () => {
+  const scripts = [{ name: ' Update ', command: 'x y', sudo: true }, { name: 'Update', command: 'z' }, { name: 'Empty' }, { command: 'z' }, null, { name: 'Tidy', command: 'rm x; ls', sudo: 'yes' }];
+  assert.deepEqual(readConfig({ pis: [{ scripts }] }).config.pis[0]!.scripts, [
+    { name: 'Update', command: 'x y', sudo: true }, { name: 'Tidy', command: 'rm x; ls', sudo: false },
+  ]);
 });

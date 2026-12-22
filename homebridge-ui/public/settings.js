@@ -18,6 +18,7 @@
   const DEFAULTS = { name: 'Raspberry Pi', port: 22, maxTemperature: 80, maxStorage: 90, pollSeconds: 15, dashboardPort: 8585 };
   const MIN_POLL_SECONDS = 5;
   const README = 'https://www.npmjs.com/package/homebridge-raspberry-monitor#restarting-a-pi';
+  const README_SCRIPTS = 'https://www.npmjs.com/package/homebridge-raspberry-monitor#scripts';
   const SENSORS = [
     ['temperature', 'Temperature', 'The CPU temperature'],
     ['alarm', 'Alarm', 'A leak sensor for when something is wrong'],
@@ -26,6 +27,7 @@
     ['memory', 'Memory', 'A fan whose speed is the memory in use'],
     ['storage', 'Storage', 'A humidity sensor: how full it is'],
     ['restart', 'Restart', 'A switch that restarts the Pi', false],
+    ['updates', 'Updates', 'A sensor: are updates waiting? Looks hourly, installs nothing', false],
   ];
   const ALARMS = [
     ['fan', 'The fan stops'],
@@ -33,6 +35,7 @@
     ['power', 'The power supply is too weak'],
     ['storage', 'The storage is nearly full'],
     ['offline', 'It does not answer (over SSH)'],
+    ['script', 'A script fails'],
   ];
   /** What only a Pi with a host has. */
   const LOGIN = ['port', 'username', 'password', 'privateKey', 'hostKey'];
@@ -44,6 +47,8 @@
   .rm-section > h6 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .65; margin-bottom: .5rem; }
   .rm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem 1rem; }
   .rm-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .35rem 1rem; }
+  .rm-script { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(12rem, 2.4fr) auto auto; gap: .5rem .75rem; align-items: center; margin-bottom: .5rem; }
+  @media (max-width: 36rem) { .rm-script { grid-template-columns: 1fr auto; } }
   .rm-help { font-size: .78rem; opacity: .65; margin-top: .2rem; }
   .rm-error { font-size: .78rem; color: #d64545; margin-top: .2rem; }
   .rm-more input::placeholder, .rm-section input::placeholder { font-style: italic; opacity: .45; }
@@ -327,11 +332,61 @@
           el('div', { class: 'rm-grid' },
             limit(pi, 'Too hot from (°C)', 'maxTemperature', 40, 110),
             limit(pi, 'Storage nearly full from (%)', 'maxStorage', 10, 100))),
+        scripts(pi),
         el('details', { class: 'rm-more rm-section', open: Boolean(pi.port || pi.privateKey || pi.hostKey || pi.alarms) },
           el('summary', {}, 'Advanced'),
           connection,
           el('div', { class: 'form-label mb-1' }, 'The alarm goes off when'),
           checks(pi, 'alarms', ALARMS)));
+    }
+
+    /** The Pi's scripts, a line each; one without a name or a command does nothing yet. */
+    function scripts(pi) {
+      const list = Array.isArray(pi.scripts) ? pi.scripts : [];
+      const keep = () => {
+        if (list.length) {
+          pi.scripts = list;
+        } else {
+          delete pi.scripts;
+        }
+        changed();
+      };
+      const box = el('div', { class: 'rm-section' });
+      const show = () => box.replaceChildren(...[
+        el('h6', {}, 'Scripts'),
+        ...list.map((script, index) => {
+          const set = (key) => (value) => {
+            setOrDrop(script, key, value.trim(), undefined);
+            keep();
+          };
+          const name = text(script.name, 'Update', set('name'));
+          const command = text(script.command, 'systemctl start pi-update.service', set('command'));
+          name.setAttribute('aria-label', 'Name');
+          command.setAttribute('aria-label', 'Command');
+          return el('div', { class: 'rm-script' }, name, command,
+            check(`rm-script-${index}`, 'sudo', script.sudo === true, (on) => {
+              setOrDrop(script, 'sudo', on, false);
+              keep();
+            }),
+            askTwice(el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger' }, 'Delete'), () => {
+              list.splice(index, 1);
+              keep();
+              show();
+            }));
+        }),
+        el('button', {
+          type: 'button', class: 'btn btn-sm btn-primary',
+          onclick: () => {
+            list.push({});
+            keep();
+            show();
+            box.querySelector('.rm-script:last-of-type input')?.focus();
+          },
+        }, '+ Add script'),
+        el('div', { class: 'rm-help' }, 'Each is a switch that runs a command on the Pi. ', el('a', { href: README_SCRIPTS, target: '_blank', rel: 'noopener' }, 'sudo needs a right first')),
+      ]);
+      show();
+      return box;
     }
 
     /** The dashboard's address while it is switched on: this machine's, or the one the Homebridge UI was opened with. */
@@ -359,8 +414,8 @@
             showDashboardLink();
           }))),
         el('div', { class: 'rm-grid mt-3' },
-          checkField('rm-dashboard-restart', 'Restart buttons', config.dashboardRestart === true, (on) => put(config, 'dashboardRestart', on, false),
-            'On the dashboard, only for devices on the home network.',
+          checkField('rm-dashboard-restart', 'Buttons on the dashboard', config.dashboardRestart === true, (on) => put(config, 'dashboardRestart', on, false),
+            'Restart and your scripts, only for devices on the home network.',
             el('div', { class: 'rm-help' }, el('a', { href: README, target: '_blank', rel: 'noopener' }, 'How to allow it'))),
           limit(config, 'Read every (s)', 'pollSeconds', MIN_POLL_SECONDS, 3600)));
     }

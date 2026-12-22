@@ -102,6 +102,6 @@ export class RaspberryMonitorPlatform implements DynamicPlatformPlugin {
         }
       },
     };
-    return new Pi(new SshShell(config, known), config);
+    return new Pi(new SshShell(config, known), { ...config, slow: new SshShell(config, known) });
   }
 }

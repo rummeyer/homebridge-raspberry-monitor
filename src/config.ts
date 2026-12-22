@@ -20,6 +20,16 @@ export interface Sensors {
   storage: boolean;
   /** A switch that restarts the Pi and turns itself off again. */
   restart: boolean;
+  /** An occupancy sensor, occupied while updates are waiting. */
+  updates: boolean;
+}
+
+/** A script of the user's, a switch in HomeKit and a button on the dashboard. */
+export interface Script {
+  name: string;
+  /** What to run, for `sh`; with `sudo`, one command with its arguments. */
+  command: string;
+  sudo: boolean;
 }
 
 /** What sets off the alarm. */
@@ -34,6 +44,8 @@ export interface Alarms {
   storage: boolean;
   /** Another Pi does not answer. */
   offline: boolean;
+  /** A script failed. */
+  script: boolean;
 }
 
 /** One Raspberry Pi as the plugin uses it. */
@@ -50,6 +62,7 @@ export interface PiConfig {
   hostKey: string;
   sensors: Sensors;
   alarms: Alarms;
+  scripts: Script[];
   /** °C from which it is too hot. */
   maxTemperature: number;
   /** % from which the storage is nearly full. */
@@ -62,7 +75,7 @@ export interface PluginConfig {
   pollSeconds: number;
   dashboard: boolean;
   dashboardPort: number;
-  /** Whether the dashboard has the Restart buttons. */
+  /** Whether the dashboard has buttons, for Restart and the scripts. */
   dashboardRestart: boolean;
 }
 
@@ -84,6 +97,7 @@ export const DEFAULT_SENSORS: Sensors = {
   storage: true,
   // Needs a right the Homebridge user does not have, see README.md.
   restart: false,
+  updates: false,
 };
 
 export const DEFAULT_ALARMS: Alarms = {
@@ -92,6 +106,7 @@ export const DEFAULT_ALARMS: Alarms = {
   power: true,
   storage: true,
   offline: true,
+  script: true,
 };
 
 /** Poll no faster than this. */
@@ -127,9 +142,18 @@ export function readPi(raw: unknown): { pi: PiConfig; problems: string[] } {
     hostKey: text(entry.hostKey),
     sensors: flags(entry.sensors, DEFAULT_SENSORS),
     alarms: flags(entry.alarms, DEFAULT_ALARMS),
+    scripts: [],
     maxTemperature: wholeIn(entry.maxTemperature, 40, 110, DEFAULTS.maxTemperature),
     maxStorage: wholeIn(entry.maxStorage, 10, 100, DEFAULTS.maxStorage),
   };
+  for (const raw of Array.isArray(entry.scripts) ? entry.scripts : []) {
+    const given = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const script = { name: text(given.name), command: text(given.command), sudo: flag(given.sudo, false) };
+    // One not filled in yet, or a second under the same name, is no reason to do without the Pi.
+    if (script.name && script.command && !pi.scripts.some((other) => other.name === script.name)) {
+      pi.scripts.push(script);
+    }
+  }
   const problems: string[] = [];
   if (pi.host && !pi.username) {
     problems.push(`${pi.name}: no username`);

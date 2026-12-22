@@ -52,13 +52,14 @@ test('without the button it is read only', async () => {
 });
 
 test('the Restart button: JSON only, from and to the home network, and why when it fails', async () => {
+  const ran: string[] = [];
   const outcome = { restarts: 0, allowed: true };
-  const pi = new PiMonitor(config(), testLog(), fakePi(() => readings(), () => {
+  const pi = new PiMonitor(config({ scripts: [{ name: 'Update', command: 'hidden-command' }] }), testLog(), fakePi(() => readings(), () => {
     if (!outcome.allowed) {
       throw new Error('not allowed');
     }
     outcome.restarts += 1;
-  }));
+  }, { run: async ({ command }) => void ran.push(command) }));
   const page = new Dashboard([pi], true);
   await page.listen(0);
   const press = (headers: Record<string, string>, path = '/pi/0/restart') =>
@@ -77,6 +78,12 @@ test('the Restart button: JSON only, from and to the home network, and why when 
     assert.equal((await press({ ...json, Host: 'evil.example.com:8585' })).status, 403);
     assert.equal(outcome.restarts, 0);
     assert.equal((await press(json, '/pi/1/restart')).status, 404);
+    assert.equal((await press({ ...json, Host: 'evil.example.com:8585' }, '/pi/0/script/0')).status, 403);
+    assert.equal((await press(json, '/pi/0/script/1')).status, 404);
+    assert.deepEqual(ran, []);
+    assert.equal((await press(json, '/pi/0/script/0')).status, 200);
+    assert.deepEqual(ran, ['hidden-command']);
+    assert.doesNotMatch(JSON.stringify(page.state()), /hidden-command/);
     outcome.allowed = false;
     const refused = await press(json);
     assert.equal(refused.status, 502);

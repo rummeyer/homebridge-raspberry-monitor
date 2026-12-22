@@ -1,7 +1,8 @@
 /**
  * The dashboard's script: asks the plugin what each Pi reads every few
- * seconds and draws a section per Pi with a tile per thing — alarm, temperature, fan, CPU, memory,
- * storage and power supply — and the Restart button, if switched on.
+ * seconds and draws a section per Pi with a tile per thing
+ * — alarm, temperature, fan, CPU, memory, storage, power supply and updates —
+ * and the buttons for the scripts and Restart, if switched on.
  *
  * Everything the plugin sends is put in as text, never as HTML.
  */
@@ -18,7 +19,7 @@
     cpu: 'CPU', load: 'Load', memory: 'Memory', inUse: 'In use', of: 'of', storage: 'Storage', used: 'used', full: 'Nearly full',
     supply: 'Power supply', supplyFine: 'Voltage is stable', weak: 'Low voltage', up: 'up', unknown: '–', noReadings: 'No readings yet', lastKnown: 'Last known', offline: 'Does not answer', noPis: 'No Raspberry Pi set up yet.',
     updated: 'Updated', unreachable: 'The plugin cannot be reached.', days: 'd', hours: 'h', minutes: 'min',
-    restart: 'Restart', confirm: 'Really restart?', restarting: 'Restarting. It is back in a minute or two.',
+    restart: 'Restart', confirm: 'Really?', running: 'running …', updates: 'Updates', upToDate: 'Up to date', waiting: 'Waiting', restarting: 'Restarting. It is back in a minute or two.',
   };
 
   const ICONS = {
@@ -28,13 +29,14 @@
     cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
     memory: '<rect x="2.5" y="7" width="19" height="10" rx="1.5"/><path d="M6 7v10M10 7v10M14 7v10M18 7v10"/>',
     storage: '<path d="M7 3h8l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M9.5 6.5v3M12.5 6.5v3M15.5 8v1.5"/>',
+    updates: '<path d="M12 3.5v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 17v2.5a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V17"/>',
     supply: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
   };
 
   const root = document.getElementById('pis');
   let last = null;
-  /** The button pressed once, and until when a second press restarts. */
-  let armed = { index: -1, until: 0 };
+  /** The button pressed once, by what it posts to, and until when a second press does it. */
+  let armed = { path: '', until: 0 };
   /** What the last press of each Pi's button answered: index → { text, error }. */
   const messages = new Map();
 
@@ -91,39 +93,52 @@
     });
   }
 
-  const isArmed = (index) => armed.index === index && Date.now() < armed.until;
+  const isArmed = (path) => armed.path === path && Date.now() < armed.until;
 
-  /** First press arms the button; a second within a few seconds does it. */
-  async function press(index) {
-    if (!isArmed(index)) {
-      armed = { index, until: Date.now() + ARM_MS };
-      messages.delete(index);
+  /** First press arms the button; a second within a few seconds posts to *path* and, if that went well, does *done*. */
+  async function press(index, path, done) {
+    messages.delete(index);
+    if (!isArmed(path)) {
+      armed = { path, until: Date.now() + ARM_MS };
       draw();
       setTimeout(draw, ARM_MS + 50);
       return;
     }
-    armed = { index: -1, until: 0 };
+    armed = { path: '', until: 0 };
     try {
-      const response = await fetch(`pi/${index}/restart`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const answer = await response.json().catch(() => ({}));
       if (!response.ok) {
         throw new Error(answer.error || `HTTP ${response.status}`);
       }
-      last.pis[index].restarting = true;
+      done();
     } catch (error) {
       messages.set(index, { text: error.message, error: true });
     }
     draw();
   }
 
-  function actions(pi, index) {
-    const ready = isArmed(index);
-    const button = el('button', ready ? 'armed' : '', ready ? T.confirm : T.restart);
+  function actionButton(index, path, label, disabled, done) {
+    const ready = isArmed(path);
+    const button = el('button', ready ? 'armed' : '', ready ? `${label}: ${T.confirm}` : label);
     button.type = 'button';
-    button.disabled = pi.restarting || !pi.online;
-    button.addEventListener('click', () => press(index));
+    button.disabled = disabled;
+    button.addEventListener('click', () => press(index, path, done));
+    return button;
+  }
+
+  function actions(pi, index) {
+    const off = pi.restarting || !pi.online;
     const row = el('div', 'actions');
-    row.append(button);
+    pi.scripts.forEach((script, number) => {
+      const label = script.running ? `${script.name} ${T.running}` : script.name;
+      row.append(actionButton(index, `pi/${index}/script/${number}`, label, off || script.running, () => {
+        last.pis[index].scripts[number].running = true;
+      }));
+    });
+    row.append(actionButton(index, `pi/${index}/restart`, T.restart, off || pi.scripts.some((script) => script.running), () => {
+      last.pis[index].restarting = true;
+    }));
     const message = pi.restarting ? { text: T.restarting } : messages.get(index);
     return [row, el('div', `message${message && message.error ? ' error' : ''}`, message ? message.text : '')];
   }
@@ -170,6 +185,9 @@
     if (r.throttling) {
       const low = weak || wrong.has('power');
       tiles.append(tile({ iconName: 'supply', name: T.supply, value: low ? '!' : '✓', state: low ? T.weak : T.supplyFine, kind: low ? 'trouble' : stale }));
+    }
+    if (pi.updates !== undefined) {
+      tiles.append(tile({ iconName: 'updates', name: T.updates, value: pi.updates || '✓', state: pi.updates ? T.waiting : T.upToDate, kind: stale }));
     }
     if (trouble) {
       const list = el('ul', 'card problems');

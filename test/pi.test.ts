@@ -12,7 +12,7 @@ import { after, test } from 'node:test';
 
 import ssh2 from 'ssh2';
 
-import { NOT_ALLOWED, parts, Pi } from '../src/pi.ts';
+import { NOT_ALLOWED, NOT_ALLOWED_SCRIPT, parts, Pi } from '../src/pi.ts';
 import { fingerprint, LocalShell, REFUSED_MS, SshShell } from '../src/shell.ts';
 import type { KnownHost, Shell, SshTarget } from '../src/shell.ts';
 import { FILES, piFiles } from './helpers.ts';
@@ -99,6 +99,39 @@ test('restarting: refused says how to allow it, allowed asks sudo for that one c
   assert.equal(readFileSync(noted, 'utf8'), "-S -p  shutdown -r now\nit's\n");
 });
 
+const script = (command: string, sudo = false) => ({ name: 'Test', command, sudo });
+
+async function runsScripts(shell: Shell): Promise<void> {
+  const pi = new Pi(shell);
+  await pi.run(script("echo a; echo 'b c' # and a comment"));
+  await assert.rejects(pi.run(script('echo first; echo "No space left" >&2; exit 3')), { message: 'No space left' });
+  await assert.rejects(pi.run(script('exit 3')), { message: 'it ended with 3' });
+}
+
+test('a script fails with the last line it wrote', () => runsScripts(new LocalShell()));
+
+test('a script with sudo: just that command, the password only over stdin, and what to do without the right', async () => {
+  const { readFileSync } = await import('node:fs');
+  const noted = join(bin, 'noted');
+  command('sudo', `printf "%s\\n" "$*" > ${noted}; cat >> ${noted}`);
+  await new Pi(new LocalShell()).run(script('systemctl start x.service', true));
+  assert.equal(readFileSync(noted, 'utf8'), '-n systemctl start x.service\n');
+  await new Pi(new LocalShell(), { password: "it's" }).run(script('systemctl start x.service', true));
+  assert.equal(readFileSync(noted, 'utf8'), "-S -p  systemctl start x.service\nit's\n");
+  command('sudo', 'echo "sudo: a password is required" >&2; exit 1');
+  await assert.rejects(new Pi(new LocalShell()).run(script('x', true)), { message: NOT_ALLOWED_SCRIPT });
+});
+
+test('updates waiting: counted with apt, unknown without', async () => {
+  const pi = new Pi(new LocalShell());
+  command('apt-get', 'echo "Inst a [1] (2)"; echo "Inst b [1] (2)"; echo "Conf a"');
+  assert.equal(await pi.updates(), 2);
+  command('apt-get', 'echo "0 upgraded"');
+  assert.equal(await pi.updates(), 0);
+  command('apt-get', 'exit 127');
+  assert.equal(await pi.updates(), undefined);
+});
+
 // ---- Over SSH ---------------------------------------------------------------
 
 /** The one the server takes. */
@@ -171,6 +204,8 @@ test('over SSH: the same readings, over one connection, and the host key is reme
   assert.equal(server.logins, 1);
   assert.equal(host.hostKey, server.key);
 });
+
+test('over SSH: scripts', async () => runsScripts(shellTo((await sshServer()).target)));
 
 test('over SSH: another host key is refused before the password is sent, one entered in the settings is taken', async () => {
   const server = await sshServer();

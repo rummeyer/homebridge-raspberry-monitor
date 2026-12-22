@@ -7,6 +7,8 @@
  * - Fan: the Pi's own fan and how hard it is driven, if it has one
  * - CPU and Memory: fans whose speed is the load, in %
  * - Storage: a humidity sensor whose humidity is how full it is
+ * - Updates: an occupancy sensor, occupied while updates are waiting
+ * - a switch per script, on while it runs
  * - Restart: a switch that restarts the Pi and turns itself off again
  *
  * While a Pi does not answer its sensors say they are not active, and keep
@@ -27,7 +29,7 @@ type FanKey = 'fan' | 'cpu' | 'memory';
  * a Pi is added it may write these over the plugin's names, a number behind
  * all but the first; nobody means them.
  */
-const GENERIC = /^(temperature sensor|temperatursensor|leak sensor|lecksensor|humidity sensor|feuchtigkeitssensor|fan|ventilator|switch|schalter)( \d+)?$/i;
+const GENERIC = /^(temperature sensor|temperatursensor|leak sensor|lecksensor|humidity sensor|feuchtigkeitssensor|fan|ventilator|occupancy sensor|belegungssensor|anwesenheitssensor|präsenzsensor|switch|schalter)( \d+)?$/i;
 
 export const isGenericName = (name: unknown): boolean => typeof name === 'string' && GENERIC.test(name.trim());
 
@@ -69,8 +71,37 @@ export class PiAccessory {
         throw new this.#api.hap.HapStatusError(this.#api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
       }
     });
+    this.#setUpScripts();
+    if (!sensors.updates) {
+      this.#service(Service.OccupancySensor, 'updates', 'Updates', false);
+    }
     if (!sensors.fan) {
       this.#fanService('fan', 'Fan Speed', false);
+    }
+  }
+
+  /** A switch per script in the settings, on while it runs; those no longer there go. */
+  #setUpScripts(): void {
+    const { Service, Characteristic } = this.#api.hap;
+    const { scripts } = this.#monitor.config;
+    for (const service of [...this.#accessory.services]) {
+      if (service.subtype?.startsWith('script:') && !scripts.some(({ name }) => service.subtype === `script:${name}`)) {
+        this.#accessory.removeService(service);
+      }
+    }
+    for (const script of scripts) {
+      const running = (): boolean => this.#monitor.isRunning(script);
+      const service = this.#service(Service.Switch, `script:${script.name}`, script.name, true)!;
+      service.updateCharacteristic(Characteristic.On, running());
+      service.getCharacteristic(Characteristic.On).onSet((value) => {
+        if (value) {
+          // Not waited for: HomeKit wants an answer now, and a script may take an hour.
+          void this.#monitor.runScript(script);
+        } else {
+          // It cannot be stopped halfway.
+          this.#bounce(service, Characteristic.On, running);
+        }
+      });
     }
   }
 
@@ -85,6 +116,16 @@ export class PiAccessory {
       Characteristic.LeakDetected,
       problems.length ? Characteristic.LeakDetected.LEAK_DETECTED : Characteristic.LeakDetected.LEAK_NOT_DETECTED,
     );
+    for (const script of config.scripts) {
+      this.#find(Service.Switch, `script:${script.name}`)?.updateCharacteristic(Characteristic.On, this.#monitor.isRunning(script));
+    }
+    // Only a Pi with apt has this one.
+    if (config.sensors.updates && this.#monitor.updates !== undefined) {
+      const { OCCUPANCY_DETECTED, OCCUPANCY_NOT_DETECTED } = Characteristic.OccupancyDetected;
+      this.#service(Service.OccupancySensor, 'updates', 'Updates', true)!
+        .updateCharacteristic(Characteristic.OccupancyDetected, this.#monitor.updates ? OCCUPANCY_DETECTED : OCCUPANCY_NOT_DETECTED)
+        .updateCharacteristic(Characteristic.StatusActive, online);
+    }
     if (!readings) {
       this.#find(Service.TemperatureSensor, 'temperature')?.updateCharacteristic(Characteristic.StatusActive, false);
       this.#find(Service.HumiditySensor, 'storage')?.updateCharacteristic(Characteristic.StatusActive, false);

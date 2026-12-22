@@ -11,8 +11,8 @@ import { Client } from 'ssh2';
 import type { ConnectConfig } from 'ssh2';
 
 export interface Shell {
-  /** What *command*, for `sh`, writes; fails if it ends with an error. *input* goes to its stdin. */
-  run(command: string, input?: string): Promise<string>;
+  /** What *command*, for `sh`, writes; fails if it ends with an error, or takes longer than *timeoutMs*. *input* goes to its stdin. */
+  run(command: string, input?: string, timeoutMs?: number): Promise<string>;
   close(): void;
 }
 
@@ -24,9 +24,9 @@ export const REFUSED_MS = 5 * 60_000;
 export class ConnectionLost extends Error {}
 
 export class LocalShell implements Shell {
-  run(command: string, input = ''): Promise<string> {
+  run(command: string, input = '', timeoutMs = TIMEOUT_MS): Promise<string> {
     return new Promise((resolve, reject) => {
-      const child = execFile('sh', ['-c', command], { timeout: TIMEOUT_MS }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+      const child = execFile('sh', ['-c', command], { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
       child.stdin?.on('error', () => undefined);
       child.stdin?.end(input);
     });
@@ -70,7 +70,7 @@ export class SshShell implements Shell {
     this.#now = now;
   }
 
-  async run(command: string, input = ''): Promise<string> {
+  async run(command: string, input = '', timeoutMs = TIMEOUT_MS): Promise<string> {
     const client = await this.#connect();
     return new Promise((resolve, reject) => {
       let output = '';
@@ -78,8 +78,8 @@ export class SshShell implements Shell {
       // A Pi that hangs keeps the connection open: give it up, the next command makes a new one.
       const timer = setTimeout(() => {
         client.destroy();
-        done(new Error(`no answer within ${TIMEOUT_MS / 1000} s`));
-      }, TIMEOUT_MS);
+        done(new Error(`no answer within ${timeoutMs / 1000} s`));
+      }, timeoutMs);
       const done = (error?: Error): void => {
         clearTimeout(timer);
         client.off('close', lost);

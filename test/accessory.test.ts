@@ -204,3 +204,53 @@ test('only names by type are generic', () => {
     assert.equal(isGenericName(name), false, String(name));
   }
 });
+
+test('a script: its switch is on while it runs, a failure sets off the alarm, one taken out of the settings goes', async () => {
+  const accessory = platformAccessory();
+  const log = testLog();
+  let end = (_error?: Error): void => undefined;
+  const runs: string[] = [];
+  const pi = fakePi(() => readings(), undefined, {
+    run: ({ command }) => new Promise((resolve, reject) => {
+      runs.push(command);
+      end = (error) => (error ? reject(error) : resolve());
+    }),
+    updates: async () => 3,
+  });
+  const scripts = [{ name: 'Update', command: 'up' }, { name: 'Tidy', command: 'tidy' }];
+  const monitor = new PiMonitor(config({ scripts, sensors: { updates: true } }), log, pi);
+  new PiAccessory(api, accessory, monitor);
+  await monitor.poll();
+  await new Promise(setImmediate);
+  assert.equal(value(accessory, Service.OccupancySensor, 'updates', Characteristic.OccupancyDetected), 1);
+
+  const on = accessory.getServiceById(Service.Switch, 'script:Update')!.getCharacteristic(Characteristic.On);
+  await on.handleSetRequest(true);
+  await on.handleSetRequest(true);
+  assert.deepEqual(runs, ['up'], 'once at a time');
+  await monitor.poll();
+  assert.equal(on.value, true);
+  end(new Error('No space left'));
+  await new Promise(setImmediate);
+  assert.equal(on.value, false);
+  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 1);
+  await on.handleSetRequest(true);
+  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 0);
+  end();
+  await new Promise(setImmediate);
+  assert.deepEqual(log.lines.slice(1), [
+    'info: Raspberry Pi: Update started', 'error: Raspberry Pi: Update failed: No space left', 'warn: Raspberry Pi: alarm: Update failed: No space left',
+    'info: Raspberry Pi: Update started', 'info: Raspberry Pi: alarm over', 'info: Raspberry Pi: Update done',
+  ]);
+
+  new PiAccessory(api, accessory, new PiMonitor(config({ scripts: scripts.slice(1) }), testLog(), pi));
+  assert.equal(accessory.getServiceById(Service.Switch, 'script:Update'), undefined);
+  assert.ok(accessory.getServiceById(Service.Switch, 'script:Tidy'));
+  assert.equal(accessory.getServiceById(Service.OccupancySensor, 'updates'), undefined);
+});
+
+test('nobody asks for updates unless the sensor is on', async () => {
+  const monitor = new PiMonitor(config(), testLog(), fakePi(() => readings(), undefined, { updates: async () => assert.fail('asked') }));
+  await monitor.poll();
+  assert.equal(monitor.updates, undefined);
+});

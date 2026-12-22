@@ -7,7 +7,7 @@
 import type { PiConfig } from './config.ts';
 import type { Readings } from './readings.ts';
 
-export type Reason = 'fan' | 'heat' | 'power' | 'storage' | 'offline';
+export type Reason = 'fan' | 'heat' | 'power' | 'storage' | 'offline' | 'script';
 
 /** How long a stopped fan or the heat has to last before it is an alarm. */
 export const HOLD_MS = 30_000;
@@ -19,12 +19,17 @@ export const VOLTAGE_CLEAR_MS = 5 * 60_000;
 export const COOLED_BY = 5;
 export const FREED_BY = 2;
 
+/** How long a failed script is an alarm, unless it is run again before. */
+export const SCRIPT_MS = 60 * 60_000;
+
 export class AlarmTracker {
   readonly #config: PiConfig;
   /** Since when a reason has been seen without a break. */
   readonly #since = new Map<Reason, number>();
   readonly #active = new Map<Reason, string>();
   #lastLowVoltage = 0;
+  /** The scripts that failed: name → why and when. */
+  readonly #failed = new Map<string, { error: string; at: number }>();
 
   constructor(config: PiConfig) {
     this.#config = config;
@@ -43,6 +48,7 @@ export class AlarmTracker {
     const { at, fan, temperature, throttling, storage } = readings;
     const { alarms, maxTemperature, maxStorage } = this.#config;
     this.#judge('offline', false, false, 0, at, '');
+    this.#judgeScripts(at);
 
     if (alarms.fan) {
       const stopped = fan !== undefined && fan.drive > 0 && fan.rpm === 0;
@@ -71,13 +77,36 @@ export class AlarmTracker {
 
   /** It could not be read. What was wrong before stays so; what was about to be is forgotten. */
   silent(at: number): void {
+    this.#judgeScripts(at);
     for (const reason of [...this.#since.keys()]) {
-      if (reason !== 'offline' && !this.#active.has(reason)) {
+      if (reason !== 'offline' && reason !== 'script' && !this.#active.has(reason)) {
         this.#since.delete(reason);
       }
     }
     if (this.#config.alarms.offline) {
       this.#judge('offline', true, true, OFFLINE_MS, at, 'It does not answer');
+    }
+  }
+
+  /** The script *name* failed with *error*; without one it started or went well. */
+  script(name: string, error: string | undefined, at: number): void {
+    if (error === undefined) {
+      this.#failed.delete(name);
+    } else {
+      this.#failed.set(name, { error, at });
+    }
+    this.#judgeScripts(at);
+  }
+
+  #judgeScripts(now: number): void {
+    for (const [name, { at }] of this.#failed) {
+      if (now - at >= SCRIPT_MS) {
+        this.#failed.delete(name);
+      }
+    }
+    if (this.#config.alarms.script) {
+      const words = [...this.#failed].map(([name, { error }]) => `${name} failed: ${error}`).join('; ');
+      this.#judge('script', words !== '', false, 0, now, words);
     }
   }
 
