@@ -1,7 +1,7 @@
 /**
  * The dashboard's script: asks the plugin what the Pi reads every few
  * seconds and draws a tile per thing — alarm, temperature, fan, CPU, memory,
- * storage and power supply.
+ * storage and power supply — and the Restart button, if switched on.
  *
  * Everything the plugin sends is put in as text, never as HTML.
  */
@@ -9,6 +9,8 @@
   'use strict';
 
   const POLL_MS = 5000;
+  /** How long the pressed button waits for the second press that confirms it. */
+  const ARM_MS = 4000;
 
   const T = {
     home: 'Home', alarm: 'Alarm', fine: 'All is well', trouble: 'Needs attention', temperature: 'Temperature', normal: 'Normal', hot: 'Too hot',
@@ -16,6 +18,7 @@
     cpu: 'CPU', load: 'Load', memory: 'Memory', inUse: 'In use', of: 'of', storage: 'Storage', used: 'used', full: 'Nearly full',
     supply: 'Power supply', supplyFine: 'Voltage is stable', weak: 'Low voltage', up: 'up', unknown: '–', noReadings: 'No readings yet',
     updated: 'Updated', unreachable: 'The plugin cannot be reached.', days: 'd', hours: 'h', minutes: 'min',
+    restart: 'Restart', confirm: 'Really restart?', restarting: 'Restarting. This page comes back by itself in a minute or two.',
   };
 
   const ICONS = {
@@ -30,6 +33,10 @@
 
   const root = document.getElementById('pi');
   let last = null;
+  /** Until when a second press restarts. */
+  let armedUntil = 0;
+  /** What the last press answered: { text, error }. */
+  let message = null;
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -84,6 +91,41 @@
     });
   }
 
+  /** First press arms the button; a second within a few seconds does it. */
+  async function press() {
+    if (Date.now() >= armedUntil) {
+      armedUntil = Date.now() + ARM_MS;
+      message = null;
+      draw();
+      setTimeout(draw, ARM_MS + 50);
+      return;
+    }
+    armedUntil = 0;
+    try {
+      const response = await fetch('restart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(answer.error || `HTTP ${response.status}`);
+      }
+      last.pi.restarting = true;
+      message = { text: T.restarting, sent: true };
+    } catch (error) {
+      message = { text: error.message, error: true };
+    }
+    draw();
+  }
+
+  function actions(pi) {
+    const armed = Date.now() < armedUntil;
+    const button = el('button', armed ? 'armed' : '', armed ? T.confirm : T.restart);
+    button.type = 'button';
+    button.disabled = pi.restarting;
+    button.addEventListener('click', press);
+    const row = el('div', 'actions');
+    row.append(button);
+    return [row, el('div', `message${message && message.error ? ' error' : ''}`, message ? message.text : '')];
+  }
+
   function section(pi) {
     const box = el('section');
     const r = pi.readings;
@@ -136,19 +178,28 @@
     return box;
   }
 
+  function draw() {
+    if (!last) {
+      return;
+    }
+    document.getElementById('version').textContent = last.version ? `Version ${last.version}` : '';
+    root.replaceChildren(section(last.pi), ...(last.restart ? actions(last.pi) : []));
+  }
+
   async function refresh() {
     const updated = document.getElementById('updated');
     try {
       const response = await fetch('state', { cache: 'no-store' });
       last = await response.json();
+      // Back after the restart: nothing left to say about it.
+      if (message && message.sent && !last.pi.restarting) {
+        message = null;
+      }
       updated.textContent = `${T.updated} ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
     } catch {
       updated.textContent = T.unreachable;
     }
-    if (last) {
-      document.getElementById('version').textContent = last.version ? `Version ${last.version}` : '';
-      root.replaceChildren(section(last.pi));
-    }
+    draw();
   }
 
   document.querySelector('[data-text="home"]').textContent = T.home;

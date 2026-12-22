@@ -16,6 +16,7 @@
   /** As DEFAULTS, DEFAULT_SENSORS and DEFAULT_ALARMS in src/config.ts; a test keeps them the same. */
   const DEFAULTS = { name: 'Raspberry Pi', maxTemperature: 80, maxStorage: 90, pollSeconds: 15, dashboardPort: 8585 };
   const MIN_POLL_SECONDS = 5;
+  const README = 'https://www.npmjs.com/package/homebridge-raspberry-monitor#restarting-the-pi';
   const SENSORS = [
     ['temperature', 'Temperature', 'The CPU temperature'],
     ['alarm', 'Alarm', 'A leak sensor that goes off when something is wrong'],
@@ -23,6 +24,7 @@
     ['cpu', 'CPU', 'A fan whose speed is the CPU load'],
     ['memory', 'Memory', 'A fan whose speed is the memory in use'],
     ['storage', 'Storage', 'A humidity sensor: how full the SD card or SSD is'],
+    ['restart', 'Restart', 'A switch that restarts the Pi. Needs a right first, see the README', false],
   ];
   const ALARMS = [
     ['fan', 'Fan stopped', 'It should turn and does not, for 30 s'],
@@ -147,12 +149,12 @@
       return el('div', {}, check(id, label, checked, onChange), el('div', { class: 'rm-help' }, help), ...more);
     }
 
-    /** Checkboxes for the switches in `config[group]`, all on unless switched off. */
+    /** Checkboxes for the switches in `config[group]`, on unless switched off or their entry says `false`. */
     function checks(group, entries) {
       const given = config[group] && typeof config[group] === 'object' ? config[group] : {};
-      return el('div', { class: 'rm-checks' }, entries.map(([key, label, help]) => checkField(`rm-${group}-${key}`, label, given[key] !== false, (on) => {
+      return el('div', { class: 'rm-checks' }, entries.map(([key, label, help, fallback = true]) => checkField(`rm-${group}-${key}`, label, given[key] ?? fallback, (on) => {
         config[group] = { ...(config[group] ?? {}) };
-        setOrDrop(config[group], key, on, true);
+        setOrDrop(config[group], key, on, fallback);
         if (!Object.keys(config[group]).length) {
           delete config[group];
         }
@@ -207,6 +209,9 @@
             put(config, 'dashboardPort', wholeOrUndefined(value), DEFAULTS.dashboardPort);
             showDashboardLink();
           })),
+          checkField('rm-dashboard-restart', 'Restart button', config.dashboardRestart === true, (on) => put(config, 'dashboardRestart', on, false),
+            'On the dashboard, only for devices on the home network. Homebridge needs the right to restart the Pi first.',
+            el('div', { class: 'rm-help' }, el('a', { href: README, target: '_blank', rel: 'noopener' }, 'how to give it'))),
           limit('Read every (s)', 'pollSeconds', MIN_POLL_SECONDS, 3600))));
     // A plugin set up anew has something to save without a change.
     changed();

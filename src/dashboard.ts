@@ -1,13 +1,20 @@
 /**
  * A page for a browser on the home network with what the Pi reads. Served by
- * the plugin itself, without the Homebridge login, and read only: nothing on
- * it changes anything.
+ * the plugin itself, without the Homebridge login.
+ *
+ * The Restart button, if switched on, is the only thing that changes
+ * anything. It answers only POSTs from a private, link-local or loopback
+ * address, sent to the address or a home network name of this machine, so
+ * not to a web page's own name pointed here by DNS rebinding. It also wants
+ * JSON: a form on another website can only send that after a CORS preflight,
+ * which this server never answers.
  */
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 import type { PiMonitor, PiSnapshot } from './monitor.ts';
+import { isLocalAddress, isLocalHost } from './network.ts';
 
 const read = (path: string): Buffer => readFileSync(new URL(`../${path}`, import.meta.url));
 
@@ -32,21 +39,21 @@ const HEADERS = {
 /** What the page is sent. */
 export interface DashboardState {
   version: string;
+  /** Whether there is a Restart button. */
+  restart: boolean;
   pi: PiSnapshot;
 }
 
 export class Dashboard {
-  readonly #monitor: Pick<PiMonitor, 'snapshot'>;
+  readonly #monitor: Pick<PiMonitor, 'snapshot' | 'restart'>;
+  readonly #restart: boolean;
   readonly #server: Server;
 
-  constructor(monitor: Pick<PiMonitor, 'snapshot'>) {
+  constructor(monitor: Pick<PiMonitor, 'snapshot' | 'restart'>, restart = false) {
     this.#monitor = monitor;
+    this.#restart = restart;
     this.#server = createServer((request, response) => {
-      try {
-        this.#handle(request, response);
-      } catch {
-        send(response, 500, 'text/plain; charset=utf-8', 'Something went wrong');
-      }
+      this.#handle(request, response).catch(() => send(response, 500, 'text/plain; charset=utf-8', 'Something went wrong'));
     });
   }
 
@@ -72,15 +79,19 @@ export class Dashboard {
   }
 
   state(): DashboardState {
-    return { version: VERSION, pi: this.#monitor.snapshot() };
+    return { version: VERSION, restart: this.#restart, pi: this.#monitor.snapshot() };
   }
 
-  #handle(request: IncomingMessage, response: ServerResponse): void {
+  async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const { pathname } = new URL(request.url ?? '/', 'http://dashboard');
+    if (request.method === 'POST' && pathname === '/restart') {
+      await this.#act(request, response);
+      return;
+    }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       send(response, 405, 'text/plain; charset=utf-8', 'Not allowed', { Allow: 'GET, HEAD' });
       return;
     }
-    const { pathname } = new URL(request.url ?? '/', 'http://dashboard');
     const file = FILES[pathname];
     if (file) {
       send(response, 200, file.type, read(file.path));
@@ -90,6 +101,29 @@ export class Dashboard {
       send(response, 404, 'text/plain; charset=utf-8', 'Not found');
     }
   }
+
+  /** `POST /restart` with a JSON body, from the home network and to it. */
+  async #act(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    request.resume();
+    if (!this.#restart) {
+      json(response, 403, { error: 'The button is switched off in the settings' });
+    } else if (!isLocalAddress(request.socket.remoteAddress) || !isLocalHost(request.headers.host)) {
+      json(response, 403, { error: 'Only from the home network' });
+    } else if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) {
+      json(response, 415, { error: 'Send JSON' });
+    } else {
+      try {
+        await this.#monitor.restart();
+        json(response, 200, { ok: true });
+      } catch (error) {
+        json(response, 502, { error: (error as Error).message });
+      }
+    }
+  }
+}
+
+function json(response: ServerResponse, status: number, body: unknown): void {
+  send(response, status, 'application/json; charset=utf-8', JSON.stringify(body));
 }
 
 function send(response: ServerResponse, status: number, type: string, body: string | Buffer, extra: Record<string, string> = {}): void {

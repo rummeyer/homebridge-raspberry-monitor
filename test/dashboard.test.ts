@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { request } from 'node:http';
 import { after, before, test } from 'node:test';
 
 import { Dashboard } from '../src/dashboard.ts';
@@ -38,7 +39,47 @@ test('the state: before the first reading, and after it, without the serial numb
   assert.equal(text.includes('deadbeef'), false);
 });
 
-test('read only', async () => {
+test('without the button it is read only', async () => {
   assert.equal((await ask('/state', 'POST')).status, 405);
   assert.equal((await ask('/', 'HEAD')).status, 200);
+  assert.equal((await ask('/restart', 'POST')).status, 403);
+  assert.equal((await (await ask('/state')).json()).restart, false);
+});
+
+test('the Restart button: JSON only, from and to the home network, and why when it fails', async () => {
+  const outcome = { restarts: 0, allowed: true };
+  const pi = new PiMonitor(config(), testLog(), { read: async () => readings() }, async () => {
+    if (!outcome.allowed) {
+      throw new Error('not allowed');
+    }
+    outcome.restarts += 1;
+  });
+  const page = new Dashboard(pi, true);
+  await page.listen(0);
+  const press = (headers: Record<string, string>) =>
+    new Promise<{ status: number; body: string }>((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port: page.port, method: 'POST', path: '/restart', headers }, (response) => {
+        let body = '';
+        response.on('data', (chunk) => (body += chunk));
+        response.on('end', () => resolve({ status: response.statusCode!, body }));
+      });
+      req.on('error', reject);
+      req.end('{}');
+    });
+  try {
+    const json = { 'Content-Type': 'application/json' };
+    assert.equal((await press({ 'Content-Type': 'text/plain' })).status, 415);
+    assert.equal((await press({ ...json, Host: 'evil.example.com:8585' })).status, 403);
+    assert.equal(outcome.restarts, 0);
+    outcome.allowed = false;
+    const refused = await press(json);
+    assert.equal(refused.status, 502);
+    assert.match(refused.body, /not allowed/);
+    outcome.allowed = true;
+    assert.equal((await press(json)).status, 200);
+    assert.equal(outcome.restarts, 1);
+    assert.equal(page.state().pi.restarting, true);
+  } finally {
+    page.close();
+  }
 });

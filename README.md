@@ -15,7 +15,7 @@ nobody notices. This plugin does: the alarm reaches your phone as a **critical
 alert** from HomeKit.
 
 **Nothing to install on the Pi.** Everything comes from files Linux keeps
-anyway, and from `vcgencmd`, which is part of Raspberry Pi OS. No root, no
+anyway, and from `vcgencmd`, which is part of Raspberry Pi OS. No password, no
 daemon, no cloud.
 
 <p align="center">
@@ -24,7 +24,7 @@ daemon, no cloud.
 
 ## In the Home app
 
-The Pi is one accessory. Every part can be switched off in the settings.
+The Pi is one accessory. Every part can be switched on or off in the settings.
 
 | Part | Shows as | What it does |
 | --- | --- | --- |
@@ -34,6 +34,7 @@ The Pi is one accessory. Every part can be switched off in the settings.
 | **CPU** | Fan | Its speed is the CPU load, in % |
 | **Memory** | Fan | Its speed is the memory in use, in % |
 | **Storage** | Humidity sensor | Its humidity is how full the SD card or SSD is, in % |
+| **Restart** | Switch | Restarts the Pi, and turns itself off again. Off until you switch it on in the settings; see [Restarting the Pi](#restarting-the-pi). |
 
 HomeKit has no service for a load or a fill level, so a fan and a humidity
 sensor stand in. Tapping a fan changes nothing; it goes back.
@@ -58,12 +59,40 @@ watch it from another machine.
 
 A web page with everything the Pi reads, without logging in to Homebridge. It
 opens in the **Home** look, after Apple's Home app; the button at the top right
-switches to **light** and **dark**. It is read only and updates itself every
-five seconds.
+switches to **light** and **dark**. It updates itself every five seconds and changes
+nothing, unless you switch on the [Restart button](#restarting-the-pi).
 
 Tick **Dashboard** under *General* in the settings, save, and restart the child
 bridge. The link appears under the switch: `http://<your Pi>:8585/`. Do not
 forward the port to the internet.
+
+## Restarting the Pi
+
+The plugin can restart the Pi from a button on the dashboard, from a switch in
+the Home app, or both. Both are off at first, for Homebridge may not restart
+the Pi by itself. Give it the right to exactly this one command, in a terminal
+on the Pi:
+
+```sh
+echo 'homebridge ALL=(root) NOPASSWD: /usr/sbin/shutdown -r now' | sudo tee /etc/sudoers.d/homebridge-restart
+sudo chmod 440 /etc/sudoers.d/homebridge-restart
+sudo visudo -c
+```
+
+The last line checks the file and should say it is OK. `homebridge` is the user
+Homebridge runs as; `ps -o user= -C homebridge` shows it if yours differs.
+There is no password to enter anywhere, and nothing else is allowed by it.
+
+Then switch on, in the settings:
+
+- **Restart button** under *General*, for the dashboard. It needs a second press
+  within four seconds, and answers only devices on the home network. The page
+  has no login, so anyone on your network can press it.
+- **Restart** under *Accessories*, for the Home app and Siri. Keep it out of
+  scenes.
+
+If the right is missing, the log and the dashboard say so. To take it back:
+`sudo rm /etc/sudoers.d/homebridge-restart`.
 
 ## Requirements
 
@@ -78,13 +107,14 @@ forward the port to the internet.
 | Setting | Default | |
 | --- | --- | --- |
 | `name` | `Raspberry Pi` | On the dashboard, and in HomeKit when it is first added |
-| `sensors` | all on | `temperature`, `alarm`, `fan`, `cpu`, `memory`, `storage` |
+| `sensors` | all on | `temperature`, `alarm`, `fan`, `cpu`, `memory`, `storage`; and `restart`, which is off |
 | `alarms` | all on | `fan`, `heat`, `power`, `storage` |
 | `maxTemperature` | `80` | Too hot from, in °C |
 | `maxStorage` | `90` | Nearly full from, in % |
 | `pollSeconds` | `15` | How often the Pi is read, at least 5 |
 | `dashboard` | `false` | The dashboard |
 | `dashboardPort` | `8585` | Its port |
+| `dashboardRestart` | `false` | Its Restart button |
 
 ```json
 {

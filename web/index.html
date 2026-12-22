@@ -74,6 +74,14 @@
     .bar span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
     .detail { font-size: .78rem; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
 
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .actions button { font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 10px; border: 1px solid var(--line);
+                      background: var(--card); color: var(--text); cursor: pointer; }
+    .actions button:hover:not(:disabled) { border-color: var(--accent); }
+    .actions button:disabled { opacity: .45; cursor: default; }
+    .actions button.armed { background: var(--bad); border-color: var(--bad); color: #fff; }
+    .message { font-size: .85rem; margin-top: 8px; min-height: 1.2em; }
+    .message.error { color: var(--bad); }
     .problems { margin: 10px 0 0; padding: 10px 14px; color: var(--bad); font-weight: 500; }
     .problems li { margin-left: 18px; }
 
@@ -132,6 +140,11 @@
     [data-theme="home"] .tile.running .state, [data-theme="home"] .tile.running .detail,
     [data-theme="home"] .tile.running .value small { color: #6e6e73; }
     [data-theme="home"] .tile.trouble .icon { color: var(--bad); }
+    [data-theme="home"] .actions button { background: rgba(255,255,255,.16); border-color: transparent; border-radius: 14px;
+                                          -webkit-backdrop-filter: blur(28px); backdrop-filter: blur(28px); }
+    [data-theme="home"] .actions button:hover:not(:disabled) { border-color: rgba(255,255,255,.5); }
+    [data-theme="home"] .actions button.armed { background: #ff453a; }
+    [data-theme="home"] .message { text-shadow: 0 1px 6px rgba(0,0,0,.35); }
     [data-theme="home"] .problems { color: #fff; background: rgba(255,69,58,.55); }
     @media (max-width: 560px) {
       .tiles, [data-theme="home"] .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }

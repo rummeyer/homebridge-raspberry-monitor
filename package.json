@@ -1,7 +1,7 @@
 {
   "name": "homebridge-raspberry-monitor",
   "displayName": "Raspberry Monitor",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Homebridge plugin for the Raspberry Pi it runs on: temperature, fan, CPU and memory load and storage in HomeKit, an alarm when the fan stops or it gets too hot — with a dashboard of its own",
   "license": "MIT",
   "author": "Oliver Rummeyer",

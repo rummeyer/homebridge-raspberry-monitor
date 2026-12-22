@@ -7,13 +7,14 @@
  * - Fan: the Pi's own fan and how hard it is driven, if it has one
  * - CPU and Memory: fans whose speed is the load, in %
  * - Storage: a humidity sensor whose humidity is how full it is
+ * - Restart: a switch that restarts the Pi and turns itself off again
  */
 import type { API, Characteristic as CharacteristicType, PlatformAccessory, Service as ServiceType, WithUUID } from 'homebridge';
 
 import type { PiMonitor } from './monitor.ts';
 import { firmwareRevision } from './readings.ts';
 
-/** How long a fan someone tapped takes to go back. */
+/** How long a fan someone tapped, or the Restart switch, takes to go back. */
 const BOUNCE_MS = 1000;
 
 type FanKey = 'fan' | 'cpu' | 'memory';
@@ -43,6 +44,19 @@ export class PiAccessory {
     this.#fanService('cpu', 'CPU', sensors.cpu);
     this.#fanService('memory', 'Memory', sensors.memory);
     this.#service(Service.HumiditySensor, 'storage', 'Storage', sensors.storage);
+    const restart = this.#service(Service.Switch, 'restart', 'Restart', sensors.restart);
+    restart?.updateCharacteristic(Characteristic.On, false);
+    restart?.getCharacteristic(Characteristic.On).onSet(async (value) => {
+      if (!value) {
+        return;
+      }
+      this.#bounce(restart, Characteristic.On, () => false);
+      try {
+        await this.#monitor.restart();
+      } catch {
+        throw new this.#api.hap.HapStatusError(this.#api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+      }
+    });
     if (!sensors.fan) {
       this.#fanService('fan', 'Fan', false);
     }
@@ -146,7 +160,7 @@ export class PiAccessory {
   }
 
   /** Puts a characteristic someone changed back to what it shows, a moment later. */
-  #bounce(service: ServiceType, characteristic: WithUUID<new () => CharacteristicType>, value: () => number): void {
+  #bounce(service: ServiceType, characteristic: WithUUID<new () => CharacteristicType>, value: () => boolean | number): void {
     setTimeout(() => service.updateCharacteristic(characteristic, value()), BOUNCE_MS);
   }
 }

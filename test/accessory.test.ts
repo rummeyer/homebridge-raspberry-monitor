@@ -106,3 +106,30 @@ test('a machine without a temperature says so, and the sensor is not active', as
   assert.equal(value(accessory, Service.TemperatureSensor, 'temperature', Characteristic.StatusActive), false);
   assert.match(log.lines[0]!, /^warn: No CPU temperature/);
 });
+
+test('the Restart switch is there only if switched on, restarts, and turns itself off', async () => {
+  assert.equal(setUp().accessory.getServiceById(Service.Switch, 'restart'), undefined);
+  let restarts = 0;
+  const log = testLog();
+  const monitor = new PiMonitor(config({ sensors: { restart: true } }), log, { read: async () => readings() }, async () => void restarts++);
+  const accessory = platformAccessory();
+  new PiAccessory(api, accessory, monitor);
+  const on = accessory.getServiceById(Service.Switch, 'restart')!.getCharacteristic(Characteristic.On);
+  await on.handleSetRequest(false);
+  assert.equal(restarts, 0);
+  await on.handleSetRequest(true);
+  assert.equal(restarts, 1);
+  assert.equal(monitor.snapshot().restarting, true);
+  await wait(1100);
+  assert.equal(on.value, false);
+});
+
+test('a Restart that is not allowed fails in HomeKit and says why in the log', async () => {
+  const log = testLog();
+  const monitor = new PiMonitor(config({ sensors: { restart: true } }), log, { read: async () => readings() }, async () => Promise.reject(new Error('not allowed')));
+  const accessory = platformAccessory();
+  new PiAccessory(api, accessory, monitor);
+  await assert.rejects(accessory.getServiceById(Service.Switch, 'restart')!.getCharacteristic(Characteristic.On).handleSetRequest(true));
+  assert.deepEqual(log.lines, ['error: not allowed']);
+  assert.equal(monitor.restarting, false);
+});

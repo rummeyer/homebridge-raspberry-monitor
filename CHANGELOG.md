@@ -13,3 +13,5 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 - An alarm, as a leak sensor, when the fan stops though it should turn, the
   CPU gets too hot, the power supply is too weak or the storage is nearly full.
 - A dashboard in the Home look, and a settings page.
+- Restarting the Pi, from a button on the dashboard or a switch in HomeKit;
+  both off at first, and only once Homebridge is given the right to it.

@@ -4,7 +4,7 @@ import test from 'node:test';
 import { DEFAULT_ALARMS, DEFAULT_SENSORS, DEFAULTS, readConfig, wholeIn } from '../src/config.ts';
 
 test('an empty config is all defaults', () => {
-  assert.deepEqual(readConfig({}), { ...DEFAULTS, sensors: DEFAULT_SENSORS, alarms: DEFAULT_ALARMS, dashboard: false });
+  assert.deepEqual(readConfig({}), { ...DEFAULTS, sensors: DEFAULT_SENSORS, alarms: DEFAULT_ALARMS, dashboard: false, dashboardRestart: false });
 });
 
 test('what is set is used, what makes no sense is not', () => {

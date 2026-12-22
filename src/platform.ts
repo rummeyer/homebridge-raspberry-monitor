@@ -9,6 +9,7 @@ import { readConfig } from './config.ts';
 import type { PluginConfig } from './config.ts';
 import { Dashboard } from './dashboard.ts';
 import { PiMonitor } from './monitor.ts';
+import { mayRestart, NOT_ALLOWED } from './restart.ts';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.ts';
 
 export class RaspberryMonitorPlatform implements DynamicPlatformPlugin {
@@ -47,8 +48,11 @@ export class RaspberryMonitorPlatform implements DynamicPlatformPlugin {
     new PiAccessory(this.#api, accessory, this.#monitor);
     this.#monitor.start(this.#config.pollSeconds * 1000);
 
+    if ((this.#config.sensors.restart || (this.#config.dashboard && this.#config.dashboardRestart)) && !(await mayRestart())) {
+      this.#log.warn(NOT_ALLOWED);
+    }
     if (this.#config.dashboard) {
-      const dashboard = new Dashboard(this.#monitor);
+      const dashboard = new Dashboard(this.#monitor, this.#config.dashboardRestart);
       try {
         await dashboard.listen(this.#config.dashboardPort);
         this.#dashboard = dashboard;

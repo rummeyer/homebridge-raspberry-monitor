@@ -51,6 +51,7 @@ test("the settings page is its own form, and its defaults and switches are the p
   const page = window.RaspberrySettings;
   assert.deepEqual({ ...page.DEFAULTS }, DEFAULTS);
   assert.equal(page.MIN_POLL_SECONDS, MIN_POLL_SECONDS);
-  assert.deepEqual(Array.from(page.SENSORS, ([key]: [string]) => key), Object.keys(DEFAULT_SENSORS));
-  assert.deepEqual(Array.from(page.ALARMS, ([key]: [string]) => key), Object.keys(DEFAULT_ALARMS));
+  const switches = (entries: Iterable<any[]>) => Object.fromEntries(Array.from(entries, ([key, , , fallback = true]) => [key, fallback]));
+  assert.deepEqual(switches(page.SENSORS), DEFAULT_SENSORS);
+  assert.deepEqual(switches(page.ALARMS), DEFAULT_ALARMS);
 });

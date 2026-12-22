@@ -18,6 +18,8 @@ export interface Sensors {
   memory: boolean;
   /** A humidity sensor, its humidity how full the SD card or SSD is. */
   storage: boolean;
+  /** A switch that restarts the Pi and turns itself off again. */
+  restart: boolean;
 }
 
 /** What sets off the alarm. */
@@ -44,6 +46,8 @@ export interface PluginConfig {
   pollSeconds: number;
   dashboard: boolean;
   dashboardPort: number;
+  /** Whether the dashboard has the Restart button. */
+  dashboardRestart: boolean;
 }
 
 export const DEFAULTS = {
@@ -61,6 +65,8 @@ export const DEFAULT_SENSORS: Sensors = {
   cpu: true,
   memory: true,
   storage: true,
+  // Needs a right the Homebridge user does not have, see README.md.
+  restart: false,
 };
 
 export const DEFAULT_ALARMS: Alarms = {
@@ -100,5 +106,6 @@ export function readConfig(raw: PlatformConfig | Record<string, unknown>): Plugi
     pollSeconds: wholeIn(raw.pollSeconds, MIN_POLL_SECONDS, 3600, DEFAULTS.pollSeconds),
     dashboard: flag(raw.dashboard, false),
     dashboardPort: wholeIn(raw.dashboardPort, 1, 65535, DEFAULTS.dashboardPort),
+    dashboardRestart: flag(raw.dashboardRestart, false),
   };
 }
