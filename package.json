@@ -1,8 +1,8 @@
 {
   "name": "homebridge-raspberry-monitor",
   "displayName": "Raspberry Monitor",
-  "version": "0.2.0",
-  "description": "Homebridge plugin for the Raspberry Pi it runs on: temperature, fan, CPU and memory load and storage in HomeKit, an alarm when the fan stops or it gets too hot — with a dashboard of its own",
+  "version": "0.3.0",
+  "description": "Homebridge plugin for Raspberry Pis, the one it runs on and others over SSH: temperature, fan, CPU and memory load and storage in HomeKit, an alarm when the fan stops or it gets too hot — with a dashboard of its own",
   "license": "MIT",
   "author": "Oliver Rummeyer",
   "repository": {
@@ -44,6 +44,7 @@
     "temperature",
     "fan",
     "throttling",
+    "ssh",
     "monitor",
     "homekit"
   ],
@@ -56,10 +57,12 @@
   "devDependencies": {
     "@homebridge/hap-nodejs": "^2.2.3",
     "@types/node": "^22.20.4",
+    "@types/ssh2": "^1.15.6",
     "homebridge": "^2.4.0",
     "typescript": "^5.9.3"
   },
   "dependencies": {
-    "@homebridge/plugin-ui-utils": "^2.2.6"
+    "@homebridge/plugin-ui-utils": "^2.2.6",
+    "ssh2": "^2.0.0"
   }
 }

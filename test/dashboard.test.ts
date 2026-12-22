@@ -4,10 +4,15 @@ import { after, before, test } from 'node:test';
 
 import { Dashboard } from '../src/dashboard.ts';
 import { PiMonitor } from '../src/monitor.ts';
-import { config, readings, testLog } from './helpers.ts';
+import { config, fakePi, readings, testLog } from './helpers.ts';
 
-const monitor = new PiMonitor(config(), testLog(), { read: async () => readings({ storage: { usedBytes: 9, totalBytes: 10, usedPercent: 95 } }) });
-const dashboard = new Dashboard(monitor);
+const password = 'hunter2';
+const monitor = new PiMonitor(
+  config({ host: '192.168.1.30', username: 'pi', password }),
+  testLog(),
+  fakePi(() => readings({ storage: { usedBytes: 9, totalBytes: 10, usedPercent: 95 } })),
+);
+const dashboard = new Dashboard([monitor]);
 
 before(() => dashboard.listen(0));
 after(() => dashboard.close());
@@ -26,39 +31,39 @@ test('the page and its files', async () => {
   assert.equal((await ask('/../package.json')).status, 404);
 });
 
-test('the state: before the first reading, and after it, without the serial number', async () => {
-  assert.equal((await (await ask('/state')).json()).pi.readings, undefined);
+test('the state: before the first reading, and after it, without the serial number and the login', async () => {
+  assert.equal((await (await ask('/state')).json()).pis[0].readings, undefined);
   await monitor.poll();
   const text = await (await ask('/state')).text();
   const state = JSON.parse(text);
   assert.match(state.version, /^\d+\.\d+\.\d+$/);
-  assert.equal(state.pi.name, 'Raspberry Pi');
-  assert.equal(state.pi.readings.temperature, 59.9);
-  assert.deepEqual(state.pi.reasons, ['storage']);
-  assert.deepEqual(state.pi.problems, ['The storage is 95 % full']);
-  assert.equal(text.includes('deadbeef'), false);
+  assert.equal(state.pis[0].name, 'Raspberry Pi');
+  assert.equal(state.pis[0].readings.temperature, 59.9);
+  assert.deepEqual(state.pis[0].reasons, ['storage']);
+  assert.deepEqual(state.pis[0].problems, ['The storage is 95 % full']);
+  assert.doesNotMatch(text, /deadbeef|hunter2|username/);
 });
 
 test('without the button it is read only', async () => {
   assert.equal((await ask('/state', 'POST')).status, 405);
   assert.equal((await ask('/', 'HEAD')).status, 200);
-  assert.equal((await ask('/restart', 'POST')).status, 403);
+  assert.equal((await ask('/pi/0/restart', 'POST')).status, 403);
   assert.equal((await (await ask('/state')).json()).restart, false);
 });
 
 test('the Restart button: JSON only, from and to the home network, and why when it fails', async () => {
   const outcome = { restarts: 0, allowed: true };
-  const pi = new PiMonitor(config(), testLog(), { read: async () => readings() }, async () => {
+  const pi = new PiMonitor(config(), testLog(), fakePi(() => readings(), () => {
     if (!outcome.allowed) {
       throw new Error('not allowed');
     }
     outcome.restarts += 1;
-  });
-  const page = new Dashboard(pi, true);
+  }));
+  const page = new Dashboard([pi], true);
   await page.listen(0);
-  const press = (headers: Record<string, string>) =>
+  const press = (headers: Record<string, string>, path = '/pi/0/restart') =>
     new Promise<{ status: number; body: string }>((resolve, reject) => {
-      const req = request({ host: '127.0.0.1', port: page.port, method: 'POST', path: '/restart', headers }, (response) => {
+      const req = request({ host: '127.0.0.1', port: page.port, method: 'POST', path, headers }, (response) => {
         let body = '';
         response.on('data', (chunk) => (body += chunk));
         response.on('end', () => resolve({ status: response.statusCode!, body }));
@@ -71,6 +76,7 @@ test('the Restart button: JSON only, from and to the home network, and why when 
     assert.equal((await press({ 'Content-Type': 'text/plain' })).status, 415);
     assert.equal((await press({ ...json, Host: 'evil.example.com:8585' })).status, 403);
     assert.equal(outcome.restarts, 0);
+    assert.equal((await press(json, '/pi/1/restart')).status, 404);
     outcome.allowed = false;
     const refused = await press(json);
     assert.equal(refused.status, 502);
@@ -78,7 +84,7 @@ test('the Restart button: JSON only, from and to the home network, and why when 
     outcome.allowed = true;
     assert.equal((await press(json)).status, 200);
     assert.equal(outcome.restarts, 1);
-    assert.equal(page.state().pi.restarting, true);
+    assert.equal(page.state().pis[0]!.restarting, true);
   } finally {
     page.close();
   }

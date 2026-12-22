@@ -67,3 +67,20 @@ test('limits from the settings, and each alarm can be switched off', () => {
   assert.equal(run([[0, bad], [30, bad]])[1]!.length, 4);
   assert.deepEqual(run([[0, bad], [30, bad]], { alarms: { fan: false, heat: false, power: false, storage: false } })[1], []);
 });
+
+test('another Pi that is silent, for 3 minutes; what was about to be an alarm is forgotten', () => {
+  const tracker = new AlarmTracker(config());
+  tracker.update(readings({ ...stopped, at: 0 }));
+  tracker.silent(15_000);
+  tracker.silent(180_000);
+  assert.deepEqual(tracker.problems, []);
+  tracker.silent(195_000);
+  assert.deepEqual(tracker.problems, ['It does not answer']);
+  tracker.update(readings({ ...stopped, at: 210_000 }));
+  assert.deepEqual(tracker.problems, []);
+
+  const off = new AlarmTracker(config({ alarms: { offline: false } }));
+  off.silent(0);
+  off.silent(900_000);
+  assert.deepEqual(off.problems, []);
+});

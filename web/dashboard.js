@@ -1,6 +1,6 @@
 /**
- * The dashboard's script: asks the plugin what the Pi reads every few
- * seconds and draws a tile per thing — alarm, temperature, fan, CPU, memory,
+ * The dashboard's script: asks the plugin what each Pi reads every few
+ * seconds and draws a section per Pi with a tile per thing — alarm, temperature, fan, CPU, memory,
  * storage and power supply — and the Restart button, if switched on.
  *
  * Everything the plugin sends is put in as text, never as HTML.
@@ -16,9 +16,9 @@
     home: 'Home', alarm: 'Alarm', fine: 'All is well', trouble: 'Needs attention', temperature: 'Temperature', normal: 'Normal', hot: 'Too hot',
     slowed: 'CPU slowed down', fan: 'Fan', stopped: 'Does not turn', resting: 'Not needed now', driven: 'Speed', noFan: 'No fan found',
     cpu: 'CPU', load: 'Load', memory: 'Memory', inUse: 'In use', of: 'of', storage: 'Storage', used: 'used', full: 'Nearly full',
-    supply: 'Power supply', supplyFine: 'Voltage is stable', weak: 'Low voltage', up: 'up', unknown: '–', noReadings: 'No readings yet',
+    supply: 'Power supply', supplyFine: 'Voltage is stable', weak: 'Low voltage', up: 'up', unknown: '–', noReadings: 'No readings yet', lastKnown: 'Last known', offline: 'Does not answer', noPis: 'No Raspberry Pi set up yet.',
     updated: 'Updated', unreachable: 'The plugin cannot be reached.', days: 'd', hours: 'h', minutes: 'min',
-    restart: 'Restart', confirm: 'Really restart?', restarting: 'Restarting. This page comes back by itself in a minute or two.',
+    restart: 'Restart', confirm: 'Really restart?', restarting: 'Restarting. It is back in a minute or two.',
   };
 
   const ICONS = {
@@ -31,12 +31,12 @@
     supply: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
   };
 
-  const root = document.getElementById('pi');
+  const root = document.getElementById('pis');
   let last = null;
-  /** Until when a second press restarts. */
-  let armedUntil = 0;
-  /** What the last press answered: { text, error }. */
-  let message = null;
+  /** The button pressed once, and until when a second press restarts. */
+  let armed = { index: -1, until: 0 };
+  /** What the last press of each Pi's button answered: index → { text, error }. */
+  const messages = new Map();
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -83,90 +83,93 @@
     return days ? `${days} ${T.days} ${hours} ${T.hours}` : hours ? `${hours} ${T.hours} ${minutes} ${T.minutes}` : `${minutes} ${T.minutes}`;
   }
 
-  function fanTile(fan, stopped) {
+  function fanTile(fan, stopped, online) {
     const state = !fan ? T.noFan : stopped ? T.stopped : fan.rpm === 0 && fan.drive === 0 ? T.resting : `${T.driven} ${fan.drive} %`;
     return tile({
       iconName: 'fan', name: T.fan, value: fan && fan.rpm.toLocaleString('en-US'), unit: 'rpm', state,
-      kind: stopped ? 'trouble' : fan && fan.rpm > 0 ? 'running' : 'idle', bar: fan && fan.drive,
+      kind: stopped ? 'trouble' : fan && fan.rpm > 0 && online ? 'running' : 'idle', bar: fan && fan.drive,
     });
   }
 
+  const isArmed = (index) => armed.index === index && Date.now() < armed.until;
+
   /** First press arms the button; a second within a few seconds does it. */
-  async function press() {
-    if (Date.now() >= armedUntil) {
-      armedUntil = Date.now() + ARM_MS;
-      message = null;
+  async function press(index) {
+    if (!isArmed(index)) {
+      armed = { index, until: Date.now() + ARM_MS };
+      messages.delete(index);
       draw();
       setTimeout(draw, ARM_MS + 50);
       return;
     }
-    armedUntil = 0;
+    armed = { index: -1, until: 0 };
     try {
-      const response = await fetch('restart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+      const response = await fetch(`pi/${index}/restart`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
       const answer = await response.json().catch(() => ({}));
       if (!response.ok) {
         throw new Error(answer.error || `HTTP ${response.status}`);
       }
-      last.pi.restarting = true;
-      message = { text: T.restarting, sent: true };
+      last.pis[index].restarting = true;
     } catch (error) {
-      message = { text: error.message, error: true };
+      messages.set(index, { text: error.message, error: true });
     }
     draw();
   }
 
-  function actions(pi) {
-    const armed = Date.now() < armedUntil;
-    const button = el('button', armed ? 'armed' : '', armed ? T.confirm : T.restart);
+  function actions(pi, index) {
+    const ready = isArmed(index);
+    const button = el('button', ready ? 'armed' : '', ready ? T.confirm : T.restart);
     button.type = 'button';
-    button.disabled = pi.restarting;
-    button.addEventListener('click', press);
+    button.disabled = pi.restarting || !pi.online;
+    button.addEventListener('click', () => press(index));
     const row = el('div', 'actions');
     row.append(button);
+    const message = pi.restarting ? { text: T.restarting } : messages.get(index);
     return [row, el('div', `message${message && message.error ? ' error' : ''}`, message ? message.text : '')];
   }
 
-  function section(pi) {
+  function section(pi, index) {
     const box = el('section');
     const r = pi.readings;
     const wrong = new Set(pi.reasons);
     const heading = el('h2', '', pi.name);
-    const about = r ? [r.model, r.system, r.uptimeSeconds !== undefined ? `${T.up} ${uptime(r.uptimeSeconds)}` : null].filter(Boolean).join(' · ') : '';
+    const stale = pi.online ? '' : 'stale';
+    const about = r ? [r.model, r.system, pi.online && r.uptimeSeconds !== undefined ? `${T.up} ${uptime(r.uptimeSeconds)}` : null].filter(Boolean).join(' · ') : '';
     if (about) {
       heading.append(el('span', 'about', about));
     }
     const tiles = el('div', 'tiles');
     box.append(heading, tiles);
     if (!r) {
-      tiles.append(tile({ iconName: 'temperature', name: T.temperature, state: T.noReadings, kind: 'stale' }));
+      tiles.append(tile({ iconName: 'temperature', name: T.temperature, state: pi.error || T.noReadings, kind: 'stale' }));
       return box;
     }
     const trouble = pi.problems.length > 0;
     const slowed = r.throttling && r.throttling.slowed;
     const weak = r.throttling && r.throttling.underVoltage;
     tiles.append(
-      tile({ iconName: 'alarm', name: T.alarm, value: trouble ? '!' : '✓', state: trouble ? T.trouble : T.fine, kind: trouble ? 'trouble' : '' }),
+      tile({ iconName: 'alarm', name: T.alarm, value: trouble ? '!' : '✓', state: trouble ? T.trouble : pi.online ? T.fine : T.offline, kind: trouble ? 'trouble' : stale }),
       tile({
         iconName: 'temperature', name: T.temperature, value: r.temperature === undefined ? undefined : Math.round(r.temperature), unit: '°C',
-        state: slowed ? T.slowed : wrong.has('heat') ? T.hot : T.normal, kind: wrong.has('heat') ? 'trouble' : slowed ? 'busy' : '',
+        state: slowed ? T.slowed : wrong.has('heat') ? T.hot : pi.online ? T.normal : T.lastKnown, kind: wrong.has('heat') ? 'trouble' : slowed ? 'busy' : stale,
       }),
-      fanTile(r.fan, wrong.has('fan')),
-      tile({ iconName: 'cpu', name: T.cpu, value: r.cpu, unit: '%', state: T.load, bar: r.cpu ?? 0 }),
+      fanTile(r.fan, wrong.has('fan'), pi.online),
+      tile({ iconName: 'cpu', name: T.cpu, value: r.cpu, unit: '%', state: pi.online ? T.load : T.lastKnown, kind: stale, bar: r.cpu ?? 0 }),
       tile({
         iconName: 'memory', name: T.memory, value: r.memory, unit: '%',
-        state: r.memoryBytes ? `${T.inUse} ${T.of} ${gibibytes(r.memoryBytes)}` : T.inUse, bar: r.memory ?? 0,
+        state: r.memoryBytes ? `${T.inUse} ${T.of} ${gibibytes(r.memoryBytes)}` : T.inUse, kind: stale, bar: r.memory ?? 0,
       }),
     );
     if (r.storage) {
       const { usedPercent, usedBytes, totalBytes } = r.storage;
       tiles.append(tile({
         iconName: 'storage', name: T.storage, value: usedPercent, unit: `% ${T.used}`,
-        state: wrong.has('storage') ? T.full : `${gigabytes(usedBytes)} ${T.of} ${gigabytes(totalBytes)}`, kind: wrong.has('storage') ? 'trouble' : '', bar: usedPercent,
+        state: wrong.has('storage') ? T.full : `${gigabytes(usedBytes)} ${T.of} ${gigabytes(totalBytes)}`, kind: wrong.has('storage') ? 'trouble' : stale, bar: usedPercent,
       }));
     }
     if (r.throttling) {
       const low = weak || wrong.has('power');
-      tiles.append(tile({ iconName: 'supply', name: T.supply, value: low ? '!' : '✓', state: low ? T.weak : T.supplyFine, kind: low ? 'trouble' : '' }));
+      tiles.append(tile({ iconName: 'supply', name: T.supply, value: low ? '!' : '✓', state: low ? T.weak : T.supplyFine, kind: low ? 'trouble' : stale }));
     }
     if (trouble) {
       const list = el('ul', 'card problems');
@@ -174,6 +177,9 @@
         list.append(el('li', '', problem));
       }
       box.append(list);
+    }
+    if (last.restart) {
+      box.append(...actions(pi, index));
     }
     return box;
   }
@@ -183,7 +189,7 @@
       return;
     }
     document.getElementById('version').textContent = last.version ? `Version ${last.version}` : '';
-    root.replaceChildren(section(last.pi), ...(last.restart ? actions(last.pi) : []));
+    root.replaceChildren(...(last.pis.length ? last.pis.map(section) : [el('p', 'muted', T.noPis)]));
   }
 
   async function refresh() {
@@ -191,10 +197,6 @@
     try {
       const response = await fetch('state', { cache: 'no-store' });
       last = await response.json();
-      // Back after the restart: nothing left to say about it.
-      if (message && message.sent && !last.pi.restarting) {
-        message = null;
-      }
       updated.textContent = `${T.updated} ${new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`;
     } catch {
       updated.textContent = T.unreachable;

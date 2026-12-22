@@ -1,24 +1,48 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { DEFAULT_ALARMS, DEFAULT_SENSORS, DEFAULTS, readConfig, wholeIn } from '../src/config.ts';
+import { DEFAULT_ALARMS, DEFAULT_SENSORS, DEFAULTS, placeOf, readConfig, wholeIn } from '../src/config.ts';
 
-test('an empty config is all defaults', () => {
-  assert.deepEqual(readConfig({}), { ...DEFAULTS, sensors: DEFAULT_SENSORS, alarms: DEFAULT_ALARMS, dashboard: false, dashboardRestart: false });
+const password = 'hunter2';
+const remote = { name: 'Attic', host: '192.168.1.30', username: 'pi', password };
+
+test('an empty config is the Pi Homebridge runs on, with all defaults', () => {
+  const { config, problems } = readConfig({});
+  assert.deepEqual(problems, []);
+  assert.deepEqual(JSON.parse(JSON.stringify(config)), {
+    pis: [{
+      name: 'Raspberry Pi', host: '', port: 22, username: '', privateKey: '', hostKey: '',
+      sensors: DEFAULT_SENSORS, alarms: DEFAULT_ALARMS, maxTemperature: 80, maxStorage: 90,
+    }],
+    pollSeconds: 15, dashboard: false, dashboardPort: 8585, dashboardRestart: false,
+  });
+  assert.deepEqual(readConfig({ pis: [] }).config.pis, []);
 });
 
-test('what is set is used, what makes no sense is not', () => {
-  const config = readConfig({
-    name: ' Pi ', sensors: { cpu: false, fan: 'no' }, alarms: { storage: false }, maxTemperature: 75, maxStorage: 0, pollSeconds: 1, dashboard: true, dashboardPort: '9000',
+test('several Pis, each with its own settings', () => {
+  const { config, problems } = readConfig({ pis: [{ sensors: { cpu: false, fan: 'no' } }, { ...remote, port: '2222', maxTemperature: 75, maxStorage: 0, alarms: { storage: false } }] });
+  assert.deepEqual(problems, []);
+  const [here, attic] = config.pis;
+  assert.deepEqual(here!.sensors, { ...DEFAULT_SENSORS, cpu: false });
+  assert.deepEqual([attic!.name, attic!.port, attic!.maxTemperature, attic!.maxStorage], ['Attic', 2222, 75, DEFAULTS.maxStorage]);
+  assert.deepEqual(attic!.alarms, { ...DEFAULT_ALARMS, storage: false });
+});
+
+test('one that cannot work is left out, with why and without the password', () => {
+  const { config, problems } = readConfig({
+    pis: [{ ...remote, username: '' }, { name: 'Attic', host: '192.168.1.30', username: 'pi' }, { name: 'Lost', username: 'pi' }, remote, { ...remote, name: 'Again', host: '192.168.1.30 ' }, {}, {}],
   });
-  assert.equal(config.name, 'Pi');
-  assert.deepEqual(config.sensors, { ...DEFAULT_SENSORS, cpu: false });
-  assert.deepEqual(config.alarms, { ...DEFAULT_ALARMS, storage: false });
-  assert.equal(config.maxTemperature, 75);
-  assert.equal(config.maxStorage, DEFAULTS.maxStorage);
-  assert.equal(config.pollSeconds, DEFAULTS.pollSeconds);
-  assert.equal(config.dashboard, true);
-  assert.equal(config.dashboardPort, 9000);
+  assert.deepEqual(config.pis.map((pi) => pi.name), ['Attic', 'Raspberry Pi']);
+  assert.deepEqual(problems, [
+    'Attic: no username', 'Attic: no password and no private key', 'Lost: a username but no host', 'Again: 192.168.1.30 is in the settings twice', 'Raspberry Pi: this machine is in the settings twice',
+  ]);
+});
+
+test('a Pi is known by where it is, so it can be renamed', () => {
+  const place = (raw: object) => placeOf(readConfig({ pis: [raw] }).config.pis[0]!);
+  assert.equal(place(remote), place({ ...remote, name: 'Cellar' }));
+  assert.notEqual(place(remote), place({ ...remote, port: 2222 }));
+  assert.equal(place({}), 'this');
 });
 
 test('whole numbers in their range only', () => {

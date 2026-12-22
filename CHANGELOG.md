@@ -8,10 +8,12 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- The Raspberry Pi Homebridge runs on as a HomeKit accessory: CPU
-  temperature, its fan, CPU and memory load, and how full the storage is.
-- An alarm, as a leak sensor, when the fan stops though it should turn, the
-  CPU gets too hot, the power supply is too weak or the storage is nearly full.
+- Raspberry Pis as HomeKit accessories, the one Homebridge runs on and others
+  over SSH: CPU temperature, fan, CPU and memory load, and how full the
+  storage is.
+- An alarm for each, as a leak sensor, when the fan stops though it should
+  turn, the CPU gets too hot, the power supply is too weak, the storage is
+  nearly full or another Pi does not answer.
 - A dashboard in the Home look, and a settings page.
-- Restarting the Pi, from a button on the dashboard or a switch in HomeKit;
-  both off at first, and only once Homebridge is given the right to it.
+- Restarting a Pi, from a button on the dashboard or a switch in HomeKit; both
+  off at first.

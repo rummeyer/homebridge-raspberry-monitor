@@ -1,5 +1,5 @@
 /**
- * The Pi in HomeKit: one accessory with a service per thing it shows, as the
+ * One Pi in HomeKit: an accessory with a service per thing it shows, as the
  * settings choose:
  *
  * - Temperature: a temperature sensor with the CPU temperature
@@ -8,6 +8,9 @@
  * - CPU and Memory: fans whose speed is the load, in %
  * - Storage: a humidity sensor whose humidity is how full it is
  * - Restart: a switch that restarts the Pi and turns itself off again
+ *
+ * While a Pi does not answer its sensors say they are not active, and keep
+ * their last values.
  */
 import type { API, Characteristic as CharacteristicType, PlatformAccessory, Service as ServiceType, WithUUID } from 'homebridge';
 
@@ -65,8 +68,17 @@ export class PiAccessory {
   /** Brings every service up to what the monitor knows. */
   refresh(): void {
     const { Service, Characteristic } = this.#api.hap;
-    const { readings, problems, config } = this.#monitor;
+    const { readings, problems, config, online } = this.#monitor;
+    // Also for a Pi that has never answered.
+    const alarm = this.#find(Service.LeakSensor, 'alarm');
+    alarm?.updateCharacteristic(Characteristic.StatusActive, online);
+    alarm?.updateCharacteristic(
+      Characteristic.LeakDetected,
+      problems.length ? Characteristic.LeakDetected.LEAK_DETECTED : Characteristic.LeakDetected.LEAK_NOT_DETECTED,
+    );
     if (!readings) {
+      this.#find(Service.TemperatureSensor, 'temperature')?.updateCharacteristic(Characteristic.StatusActive, false);
+      this.#find(Service.HumiditySensor, 'storage')?.updateCharacteristic(Characteristic.StatusActive, false);
       return;
     }
     // Only now is it known whether there is a fan.
@@ -87,19 +99,15 @@ export class PiAccessory {
     }
 
     const temperature = this.#find(Service.TemperatureSensor, 'temperature');
-    temperature?.updateCharacteristic(Characteristic.StatusActive, readings.temperature !== undefined);
+    temperature?.updateCharacteristic(Characteristic.StatusActive, online && readings.temperature !== undefined);
     if (readings.temperature !== undefined) {
       temperature?.updateCharacteristic(Characteristic.CurrentTemperature, readings.temperature);
     }
     const storage = this.#find(Service.HumiditySensor, 'storage');
-    storage?.updateCharacteristic(Characteristic.StatusActive, readings.storage !== undefined);
+    storage?.updateCharacteristic(Characteristic.StatusActive, online && readings.storage !== undefined);
     if (readings.storage) {
       storage?.updateCharacteristic(Characteristic.CurrentRelativeHumidity, readings.storage.usedPercent);
     }
-    this.#find(Service.LeakSensor, 'alarm')?.updateCharacteristic(
-      Characteristic.LeakDetected,
-      problems.length ? Characteristic.LeakDetected.LEAK_DETECTED : Characteristic.LeakDetected.LEAK_NOT_DETECTED,
-    );
     for (const key of ['fan', 'cpu', 'memory'] as const) {
       const fan = this.#find(Service.Fanv2, key);
       if (fan) {
@@ -110,9 +118,9 @@ export class PiAccessory {
     }
   }
 
-  /** The Pi's fan is on while it turns; a load is always on, at 1 % at least, as at 0 % the Home app shows a fan off. */
+  /** The Pi's fan is on while it turns; a load while the Pi answers, at 1 % at least, as at 0 % the Home app shows a fan off. */
   #fan(key: FanKey): { active: number; speed: number } {
-    const readings = this.#monitor.readings;
+    const readings = this.#monitor.online ? this.#monitor.readings : undefined;
     if (key === 'fan') {
       const fan = readings?.fan;
       return fan && fan.rpm > 0 ? { active: 1, speed: Math.max(1, fan.drive) } : { active: 0, speed: 0 };

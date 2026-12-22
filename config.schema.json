@@ -2,7 +2,7 @@
   "pluginAlias": "RaspberryMonitor",
   "pluginType": "platform",
   "singular": true,
-  "headerDisplay": "Shows the Raspberry Pi Homebridge runs on in HomeKit — temperature, fan, CPU and memory load, storage — and sets off an alarm when the fan stops, it gets too hot, the power supply is too weak or the storage is nearly full. Nothing to install on the Pi. Run it as a child bridge.",
+  "headerDisplay": "Shows Raspberry Pis in HomeKit — the one Homebridge runs on, and others over SSH: temperature, fan, CPU and memory load, storage — and sets off an alarm when the fan stops, it gets too hot, the power supply is too weak, the storage is nearly full or it does not answer. Nothing to install on the Pi. Run it as a child bridge.",
   "customUi": true,
   "customUiPath": "./homebridge-ui",
   "schema": {
@@ -11,93 +11,147 @@
       "name": {
         "title": "Name",
         "type": "string",
-        "placeholder": "Raspberry Pi",
-        "description": "The accessory's name in HomeKit when it is first added, and on the dashboard."
+        "default": "Raspberry Monitor",
+        "description": "Only the log prefix."
       },
-      "sensors": {
-        "title": "Accessories",
-        "type": "object",
-        "properties": {
-          "temperature": {
-            "title": "Temperature — the CPU temperature",
-            "type": "boolean",
-            "default": true
-          },
-          "alarm": {
-            "title": "Alarm — a leak sensor that goes off when something is wrong",
-            "type": "boolean",
-            "default": true
-          },
-          "fan": {
-            "title": "Fan — the Pi's own fan and its speed, if it has one",
-            "type": "boolean",
-            "default": true
-          },
-          "cpu": {
-            "title": "CPU — a fan whose speed is the CPU load",
-            "type": "boolean",
-            "default": true
-          },
-          "memory": {
-            "title": "Memory — a fan whose speed is the memory in use",
-            "type": "boolean",
-            "default": true
-          },
-          "storage": {
-            "title": "Storage — a humidity sensor showing how full the SD card or SSD is",
-            "type": "boolean",
-            "default": true
-          },
-          "restart": {
-            "title": "Restart — a switch that restarts the Pi; needs a right first, see the README",
-            "type": "boolean",
-            "default": false
+      "pis": {
+        "title": "Raspberry Pis",
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "title": "Name",
+              "type": "string",
+              "placeholder": "Raspberry Pi",
+              "description": "On the dashboard, and in HomeKit when it is first added."
+            },
+            "host": {
+              "title": "Host",
+              "type": "string",
+              "placeholder": "192.168.1.30",
+              "description": "Empty for the machine Homebridge runs on; otherwise its address, read over SSH."
+            },
+            "port": {
+              "title": "Port",
+              "type": "integer",
+              "placeholder": "22"
+            },
+            "username": {
+              "title": "Username",
+              "type": "string",
+              "placeholder": "pi",
+              "description": "For SSH."
+            },
+            "password": {
+              "title": "Password",
+              "type": "string",
+              "description": "For SSH, or a private key."
+            },
+            "privateKey": {
+              "title": "Private key",
+              "type": "string",
+              "placeholder": "/var/lib/homebridge/.ssh/id_ed25519",
+              "description": "Its path on the Homebridge machine."
+            },
+            "hostKey": {
+              "title": "Host key",
+              "type": "string",
+              "placeholder": "SHA256:…",
+              "description": "Remembered by itself. Only after setting the Pi up anew: the one the log shows."
+            },
+            "sensors": {
+              "title": "Accessories",
+              "type": "object",
+              "properties": {
+                "temperature": {
+                  "title": "Temperature — the CPU temperature",
+                  "type": "boolean",
+                  "default": true
+                },
+                "alarm": {
+                  "title": "Alarm — a leak sensor that goes off when something is wrong",
+                  "type": "boolean",
+                  "default": true
+                },
+                "fan": {
+                  "title": "Fan — the Pi's own fan and its speed, if it has one",
+                  "type": "boolean",
+                  "default": true
+                },
+                "cpu": {
+                  "title": "CPU — a fan whose speed is the CPU load",
+                  "type": "boolean",
+                  "default": true
+                },
+                "memory": {
+                  "title": "Memory — a fan whose speed is the memory in use",
+                  "type": "boolean",
+                  "default": true
+                },
+                "storage": {
+                  "title": "Storage — a humidity sensor showing how full the SD card or SSD is",
+                  "type": "boolean",
+                  "default": true
+                },
+                "restart": {
+                  "title": "Restart — a switch that restarts the Pi; see the README",
+                  "type": "boolean",
+                  "default": false
+                }
+              }
+            },
+            "alarms": {
+              "title": "Alarm",
+              "type": "object",
+              "properties": {
+                "fan": {
+                  "title": "The fan stops though it should turn",
+                  "type": "boolean",
+                  "default": true
+                },
+                "heat": {
+                  "title": "The CPU gets too hot",
+                  "type": "boolean",
+                  "default": true
+                },
+                "power": {
+                  "title": "The power supply is too weak",
+                  "type": "boolean",
+                  "default": true
+                },
+                "storage": {
+                  "title": "The storage is nearly full",
+                  "type": "boolean",
+                  "default": true
+                },
+                "offline": {
+                  "title": "Another Pi does not answer",
+                  "type": "boolean",
+                  "default": true
+                }
+              }
+            },
+            "maxTemperature": {
+              "title": "Too hot from (°C)",
+              "type": "integer",
+              "placeholder": "80",
+              "description": "80 if empty. The Pi slows itself down from about 80 °C."
+            },
+            "maxStorage": {
+              "title": "Nearly full from (%)",
+              "type": "integer",
+              "placeholder": "90",
+              "description": "90 if empty."
+            }
           }
         }
-      },
-      "alarms": {
-        "title": "Alarm",
-        "type": "object",
-        "properties": {
-          "fan": {
-            "title": "The fan stops though it should turn",
-            "type": "boolean",
-            "default": true
-          },
-          "heat": {
-            "title": "The CPU gets too hot",
-            "type": "boolean",
-            "default": true
-          },
-          "power": {
-            "title": "The power supply is too weak",
-            "type": "boolean",
-            "default": true
-          },
-          "storage": {
-            "title": "The storage is nearly full",
-            "type": "boolean",
-            "default": true
-          }
-        }
-      },
-      "maxTemperature": {
-        "title": "Too hot from (°C)",
-        "type": "integer",
-        "placeholder": "80",
-        "description": "80 if empty. The Pi slows itself down from about 80 °C."
-      },
-      "maxStorage": {
-        "title": "Nearly full from (%)",
-        "type": "integer",
-        "placeholder": "90",
-        "description": "90 if empty."
       },
       "pollSeconds": {
         "title": "Read every (s)",
         "type": "integer",
         "placeholder": "15",
-        "description": "How often the Pi is read; 15 if empty, at least 5."
+        "description": "How often each Pi is read; 15 if empty, at least 5."
       },
       "dashboard": {
         "title": "Dashboard",
@@ -112,44 +166,81 @@
         "description": "The port of the dashboard; 8585 if empty."
       },
       "dashboardRestart": {
-        "title": "Restart button on the dashboard",
+        "title": "Restart buttons on the dashboard",
         "type": "boolean",
         "default": false,
-        "description": "Only for devices on the home network. Homebridge needs the right to restart the Pi first, see the README."
+        "description": "Only for devices on the home network. The Homebridge machine has to allow it first, see the README."
       }
     }
   },
   "layout": [
     "name",
     {
-      "type": "fieldset",
-      "title": "Accessories",
-      "expandable": true,
+      "key": "pis",
+      "type": "array",
+      "title": "Raspberry Pis",
+      "buttonText": "Add a Raspberry Pi",
       "items": [
-        "sensors.temperature",
-        "sensors.alarm",
-        "sensors.fan",
-        "sensors.cpu",
-        "sensors.memory",
-        "sensors.storage",
-        "sensors.restart"
-      ]
-    },
-    {
-      "type": "fieldset",
-      "title": "Alarm",
-      "expandable": true,
-      "items": [
-        "alarms.fan",
-        "alarms.heat",
-        "alarms.power",
-        "alarms.storage",
+        "pis[].name",
         {
           "type": "flex",
           "flex-flow": "row wrap",
           "items": [
-            "maxTemperature",
-            "maxStorage"
+            "pis[].host",
+            "pis[].port"
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            "pis[].username",
+            {
+              "key": "pis[].password",
+              "type": "password"
+            }
+          ]
+        },
+        {
+          "type": "flex",
+          "flex-flow": "row wrap",
+          "items": [
+            "pis[].privateKey",
+            "pis[].hostKey"
+          ]
+        },
+        {
+          "type": "fieldset",
+          "title": "Accessories",
+          "expandable": true,
+          "items": [
+            "pis[].sensors.temperature",
+            "pis[].sensors.alarm",
+            "pis[].sensors.fan",
+            "pis[].sensors.cpu",
+            "pis[].sensors.memory",
+            "pis[].sensors.storage",
+            "pis[].sensors.restart"
+          ]
+        },
+        {
+          "type": "fieldset",
+          "title": "Alarm",
+          "expandable": true,
+          "items": [
+            "pis[].alarms.fan",
+            "pis[].alarms.heat",
+            "pis[].alarms.power",
+            "pis[].alarms.storage",
+            "pis[].alarms.offline",
+            {
+              "type": "flex",
+              "flex-flow": "row wrap",
+              "items": [
+                "pis[].maxTemperature",
+                "pis[].maxStorage"
+              ]
+            }
           ]
         }
       ]

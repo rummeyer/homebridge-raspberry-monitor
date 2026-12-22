@@ -8,8 +8,9 @@ import { dirname, join } from 'node:path';
 
 import type { Logging } from 'homebridge';
 
-import { readConfig } from '../src/config.ts';
-import type { PluginConfig } from '../src/config.ts';
+import { readPi } from '../src/config.ts';
+import type { PiConfig } from '../src/config.ts';
+import type { PiSource } from '../src/monitor.ts';
 import type { Readings } from '../src/readings.ts';
 
 export const FILES: Record<string, string> = {
@@ -37,9 +38,14 @@ export function piFiles(files: Record<string, string> = FILES, root = mkdtempSyn
   return root;
 }
 
-export const STATFS = { bsize: 4096, blocks: 15_187_821, bfree: 6_333_000, bavail: 5_700_000 };
+export const config = (raw: Record<string, unknown> = {}): PiConfig => readPi(raw).pi;
 
-export const config = (raw: Record<string, unknown> = {}): PluginConfig => readConfig({ platform: 'RaspberryMonitor', ...raw });
+/** A Pi that reads what *read* says and restarts as *restart* does. */
+export const fakePi = (read: () => Readings | Promise<Readings>, restart: () => void | Promise<void> = () => undefined): PiSource => ({
+  read: async () => read(),
+  restart: async () => restart(),
+  close: () => undefined,
+});
 
 /** What a healthy Pi reads. */
 export function readings(overrides: Partial<Readings> = {}): Readings {

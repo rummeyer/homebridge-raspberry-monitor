@@ -9,9 +9,10 @@ npm test          # builds, then runs the suite
 
 Nothing in the suite needs a Raspberry Pi: the files of a Raspberry Pi 5 are
 in `test/helpers.ts`, with a made-up serial number, and are written to a
-temporary folder the plugin reads instead of `/proc` and `/sys`. The HomeKit
-side runs against HAP-NodeJS itself, and the dashboard against a real HTTP
-server on a free port.
+temporary folder the script reads instead of `/proc` and `/sys`. SSH is tested
+against a server in the test's own process, `sudo` and `vcgencmd` are stand-ins,
+the HomeKit side runs against HAP-NodeJS itself, and the dashboard against a
+real HTTP server on a free port.
 
 ## Releasing
 

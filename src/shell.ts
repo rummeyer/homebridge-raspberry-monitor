@@ -1,0 +1,179 @@
+/**
+ * Runs a command on a Raspberry Pi: on this machine, or on another over SSH.
+ * Everything the plugin reads and does goes through one of the two, so a Pi
+ * needs nothing installed.
+ */
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+
+import { Client } from 'ssh2';
+import type { ConnectConfig } from 'ssh2';
+
+export interface Shell {
+  /** What *command*, for `sh`, writes; fails if it ends with an error. *input* goes to its stdin. */
+  run(command: string, input?: string): Promise<string>;
+  close(): void;
+}
+
+export const TIMEOUT_MS = 10_000;
+/** How long to leave a Pi alone that refused the login: asked every few seconds, it may lock the address out. */
+export const REFUSED_MS = 5 * 60_000;
+
+/** The connection ended while a command ran, as it does when that command restarts the Pi. */
+export class ConnectionLost extends Error {}
+
+export class LocalShell implements Shell {
+  run(command: string, input = ''): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const child = execFile('sh', ['-c', command], { timeout: TIMEOUT_MS }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+      child.stdin?.on('error', () => undefined);
+      child.stdin?.end(input);
+    });
+  }
+
+  close(): void {}
+}
+
+export interface SshTarget {
+  host: string;
+  port: number;
+  username: string;
+  password?: string;
+  /** Path of a private key on the Homebridge machine. */
+  privateKey: string;
+  /** The host key's fingerprint the user expects, "SHA256:…"; wins over the remembered one. */
+  hostKey: string;
+}
+
+/** Remembers a Pi's host key from the first connection on. */
+export interface KnownHost {
+  get(): string | undefined;
+  set(fingerprint: string): void;
+}
+
+/** As `ssh-keygen -l` shows it. */
+export const fingerprint = (key: Buffer): string => `SHA256:${createHash('sha256').update(key).digest('base64').replace(/=+$/, '')}`;
+
+const quote = (text: string): string => `'${text.replaceAll("'", "'\\''")}'`;
+
+export class SshShell implements Shell {
+  readonly #target: SshTarget;
+  readonly #known: KnownHost;
+  readonly #now: () => number;
+  #connection: Promise<Client> | undefined;
+  #refused: { error: Error; at: number } | undefined;
+
+  constructor(target: SshTarget, known: KnownHost, now: () => number = Date.now) {
+    this.#target = target;
+    this.#known = known;
+    this.#now = now;
+  }
+
+  async run(command: string, input = ''): Promise<string> {
+    const client = await this.#connect();
+    return new Promise((resolve, reject) => {
+      let output = '';
+      const lost = (): void => done(new ConnectionLost('the connection was lost'));
+      // A Pi that hangs keeps the connection open: give it up, the next command makes a new one.
+      const timer = setTimeout(() => {
+        client.destroy();
+        done(new Error(`no answer within ${TIMEOUT_MS / 1000} s`));
+      }, TIMEOUT_MS);
+      const done = (error?: Error): void => {
+        clearTimeout(timer);
+        client.off('close', lost);
+        if (error) {
+          reject(error);
+        } else {
+          resolve(output);
+        }
+      };
+      client.once('close', lost);
+      client.exec(`sh -c ${quote(command)}`, (error, stream) => {
+        if (error) {
+          done(error);
+          return;
+        }
+        stream.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
+        stream.stderr.resume();
+        stream.on('error', () => undefined);
+        stream.on('close', (code: number | null | undefined) => {
+          if (code === 0) {
+            done();
+          } else if (typeof code === 'number') {
+            done(new Error(`the command ended with ${code}`));
+          } else {
+            lost();
+          }
+        });
+        stream.end(input);
+      });
+    });
+  }
+
+  close(): void {
+    void this.#connection?.then((client) => client.end(), () => undefined);
+    this.#connection = undefined;
+  }
+
+  #connect(): Promise<Client> {
+    if (this.#refused && this.#now() - this.#refused.at < REFUSED_MS) {
+      return Promise.reject(this.#refused.error);
+    }
+    this.#refused = undefined;
+    this.#connection ??= this.#open().catch((error: Error) => {
+      this.#connection = undefined;
+      throw error;
+    });
+    return this.#connection;
+  }
+
+  async #open(): Promise<Client> {
+    const { host, port, username, password, privateKey } = this.#target;
+    const options: ConnectConfig = { host, port, username, readyTimeout: TIMEOUT_MS, keepaliveInterval: 15_000 };
+    if (privateKey) {
+      options.privateKey = await readFile(privateKey).catch(() => {
+        throw new Error(`the private key ${privateKey} cannot be read`);
+      });
+    }
+    if (password) {
+      options.password = password;
+    }
+    return new Promise((resolve, reject) => {
+      const client = new Client();
+      let wrongKey: Error | undefined;
+      let seen = '';
+      options.hostVerifier = (key: Buffer): boolean => {
+        seen = fingerprint(key);
+        const expected = this.#target.hostKey || this.#known.get();
+        if (expected && expected !== seen) {
+          wrongKey = new Error(`its host key is not the one known: now ${seen}. If you set it up anew, enter this as Host key in the settings`);
+          return false;
+        }
+        return true;
+      };
+      client.once('ready', () => {
+        this.#known.set(seen);
+        resolve(client);
+      });
+      client.on('error', (error: Error & { level?: string }) => {
+        const refused = wrongKey ?? (error.level === 'client-authentication' ? new Error('it refused the login: check the username and password or key') : undefined);
+        if (refused) {
+          this.#refused = { error: refused, at: this.#now() };
+        }
+        reject(refused ?? error);
+      });
+      client.once('close', () => {
+        this.#connection = undefined;
+        reject(new Error('the connection was closed'));
+      });
+      try {
+        client.connect(options);
+      } catch (error) {
+        // Such as a key that is none, or one with a passphrase.
+        reject(error as Error);
+      }
+    });
+  }
+}

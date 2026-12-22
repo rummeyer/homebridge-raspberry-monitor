@@ -1,101 +1,108 @@
 /**
- * Reads the Raspberry Pi this runs on: files Linux keeps under /proc and
- * /sys, and `vcgencmd`, which comes with Raspberry Pi OS. Nothing to
- * install, and no root. What is not there — no fan, no `vcgencmd`, as in a
- * container — is left undefined.
+ * Reads a Raspberry Pi with one small shell script, the same on this machine
+ * and over SSH: files Linux keeps under /proc and /sys, and `vcgencmd`, which
+ * comes with Raspberry Pi OS. No root. What is not there — no fan, no
+ * `vcgencmd`, as in a container — is left undefined.
  */
-import { execFile } from 'node:child_process';
-import { readdir, readFile, statfs } from 'node:fs/promises';
-
 import { cpuLoad, readCpuTimes, readFan, readMemory, readNumber, readStorage, readString, readSystem, readTemperature, readThrottled, readUptime } from './readings.ts';
-import type { CpuTimes, Readings, Throttling } from './readings.ts';
+import type { CpuTimes, Readings } from './readings.ts';
+import { ConnectionLost } from './shell.ts';
+import type { Shell } from './shell.ts';
 
-export interface PiDeps {
-  /** Where /proc, /sys and /etc are; a folder of recorded files in the tests. */
-  root?: string;
-  vcgencmd?: () => Promise<string | undefined>;
-  statfs?: () => Promise<{ bsize: number; blocks: number; bfree: number; bavail: number }>;
-  now?: () => number;
+/**
+ * Writes "@@ name" and then what is there under that name, for each part.
+ * *root* is where /proc, /sys and /etc are; a folder in the tests. The hwmon
+ * numbers change from one start to the next, so those go by their name.
+ */
+export const script = (root = ''): string => `R="${root}"
+part() { printf "\\n@@ %s\\n" "$1"; }
+show() { part "$1"; cat "$R$2" 2>/dev/null; }
+show model /proc/device-tree/model
+show serial /proc/device-tree/serial-number
+show system /etc/os-release
+show uptime /proc/uptime
+show temperature /sys/class/thermal/thermal_zone0/temp
+show memory /proc/meminfo
+part cpu; head -n 1 "$R/proc/stat" 2>/dev/null
+for h in "$R"/sys/class/hwmon/hwmon*; do
+  h=\${h#"$R"}
+  case "$(cat "$R$h/name" 2>/dev/null)" in
+    pwmfan) show rpm "$h/fan1_input"; show pwm "$h/pwm1" ;;
+    rpi_volt) show voltage "$h/in0_lcrit_alarm" ;;
+  esac
+done
+part disk; stat -f -c "%S %b %f %a" "$R/" 2>/dev/null
+part throttled; vcgencmd get_throttled 2>/dev/null
+exit 0`;
+
+/** The script's answer, by part; anything before the first, such as a greeting, is left out. */
+export function parts(output: string): Record<string, string> {
+  const found: Record<string, string> = {};
+  for (const block of output.split(/^@@ /m).slice(1)) {
+    const end = block.indexOf('\n');
+    found[block.slice(0, end)] = block.slice(end + 1);
+  }
+  return found;
 }
 
-function askFirmware(): Promise<string | undefined> {
-  return new Promise((resolve) => {
-    execFile('vcgencmd', ['get_throttled'], { timeout: 3000 }, (error, stdout) => resolve(error ? undefined : stdout));
-  });
-}
+export const NOT_ALLOWED = 'may not be restarted: give the user the right as the README says under "Restarting a Pi"';
 
 export class Pi {
-  readonly #root: string;
-  readonly #vcgencmd: () => Promise<string | undefined>;
-  readonly #statfs: NonNullable<PiDeps['statfs']>;
+  readonly #shell: Shell;
+  readonly #password?: string;
+  readonly #script: string;
   readonly #now: () => number;
   #cpu: CpuTimes | undefined;
 
-  constructor(deps: PiDeps = {}) {
-    this.#root = deps.root ?? '';
-    this.#vcgencmd = deps.vcgencmd ?? askFirmware;
-    this.#statfs = deps.statfs ?? (() => statfs('/'));
-    this.#now = deps.now ?? Date.now;
+  constructor(shell: Shell, { password, root = '', now = Date.now }: { password?: string; root?: string; now?: () => number } = {}) {
+    this.#shell = shell;
+    this.#password = password;
+    this.#script = script(root);
+    this.#now = now;
   }
 
   async read(): Promise<Readings> {
-    const [model, serial, system, uptime, temperature, stat, memory, sensors, storage, throttled] = await Promise.all([
-      this.#file('/proc/device-tree/model'),
-      this.#file('/proc/device-tree/serial-number'),
-      this.#file('/etc/os-release'),
-      this.#file('/proc/uptime'),
-      this.#file('/sys/class/thermal/thermal_zone0/temp'),
-      this.#file('/proc/stat'),
-      this.#file('/proc/meminfo'),
-      this.#sensors(),
-      this.#statfs().catch(() => undefined),
-      this.#vcgencmd(),
-    ]);
-    const times = readCpuTimes(stat);
+    const got = parts(await this.#shell.run(this.#script));
+    const times = readCpuTimes(got.cpu);
     const cpu = cpuLoad(this.#cpu, times);
     this.#cpu = times;
+    const [bsize, blocks, bfree, bavail] = (got.disk ?? '').trim().split(' ').map(Number);
+    const firmware = readThrottled(got.throttled?.trim());
+    const lowVoltage = readNumber(got.voltage);
     return {
-      model: readString(model),
-      serial: readString(serial),
-      system: readSystem(system),
-      uptimeSeconds: readUptime(uptime),
-      temperature: readTemperature(temperature),
-      fan: sensors.fan,
+      model: readString(got.model),
+      serial: readString(got.serial),
+      system: readSystem(got.system),
+      uptimeSeconds: readUptime(got.uptime),
+      temperature: readTemperature(got.temperature),
+      fan: readFan(got.rpm, got.pwm),
       cpu,
-      ...readMemory(memory),
-      storage: storage && readStorage(storage),
-      throttling: this.#throttling(readThrottled(throttled), sensors.lowVoltage),
+      ...readMemory(got.memory),
+      storage: bsize && blocks ? readStorage({ bsize, blocks, bfree: bfree ?? 0, bavail: bavail ?? 0 }) : undefined,
+      // The kernel remembers a dip between two readings; the firmware says only what is so now.
+      throttling: firmware || lowVoltage !== undefined ? { underVoltage: Boolean(firmware?.underVoltage || lowVoltage), slowed: firmware?.slowed ?? false } : undefined,
       at: this.#now(),
     };
   }
 
-  /** The kernel remembers a dip between two readings; the firmware says only what is so now. */
-  #throttling(firmware: Throttling | undefined, lowVoltage: boolean | undefined): Throttling | undefined {
-    if (!firmware && lowVoltage === undefined) {
-      return undefined;
-    }
-    return { underVoltage: Boolean(firmware?.underVoltage || lowVoltage), slowed: firmware?.slowed ?? false };
+  /** Whether the right to restart is there, without restarting. With a password, sudo is given that. */
+  async mayRestart(): Promise<boolean> {
+    return Boolean(this.#password) || this.#shell.run('sudo -n -l shutdown -r now').then(() => true, () => false);
   }
 
-  /** The fan and the voltage alarm, whose hwmon numbers change from one start to the next. */
-  async #sensors(): Promise<{ fan?: Readings['fan']; lowVoltage?: boolean }> {
-    const folder = '/sys/class/hwmon';
-    const found: { fan?: Readings['fan']; lowVoltage?: boolean } = {};
-    const entries = await readdir(this.#root + folder).catch(() => [] as string[]);
-    for (const entry of entries) {
-      const at = `${folder}/${entry}`;
-      const name = readString(await this.#file(`${at}/name`));
-      if (name === 'pwmfan') {
-        found.fan = readFan(await this.#file(`${at}/fan1_input`), await this.#file(`${at}/pwm1`));
-      } else if (name === 'rpi_volt') {
-        const alarm = readNumber(await this.#file(`${at}/in0_lcrit_alarm`));
-        found.lowVoltage = alarm === undefined ? undefined : alarm !== 0;
+  async restart(): Promise<void> {
+    try {
+      // -n: fail rather than wait for a password nobody types
+      await (this.#password ? this.#shell.run('sudo -S -p "" shutdown -r now', `${this.#password}\n`) : this.#shell.run('sudo -n shutdown -r now'));
+    } catch (error) {
+      // It may be gone before it could say that it goes.
+      if (!(error instanceof ConnectionLost)) {
+        throw /^the command ended|^Command failed/.test((error as Error).message) ? new Error(NOT_ALLOWED) : error;
       }
     }
-    return found;
   }
 
-  #file(path: string): Promise<string | undefined> {
-    return readFile(this.#root + path, 'utf8').catch(() => undefined);
+  close(): void {
+    this.#shell.close();
   }
 }

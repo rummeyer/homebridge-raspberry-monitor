@@ -1,11 +1,11 @@
 /**
- * A page for a browser on the home network with what the Pi reads. Served by
+ * A page for a browser on the home network with what each Pi reads. Served by
  * the plugin itself, without the Homebridge login.
  *
- * The Restart button, if switched on, is the only thing that changes
- * anything. It answers only POSTs from a private, link-local or loopback
+ * The Restart buttons, if switched on, are the only thing that changes
+ * anything. They answer only POSTs from a private, link-local or loopback
  * address, sent to the address or a home network name of this machine, so
- * not to a web page's own name pointed here by DNS rebinding. It also wants
+ * not to a web page's own name pointed here by DNS rebinding. They also want
  * JSON: a form on another website can only send that after a CORS preflight,
  * which this server never answers.
  */
@@ -39,18 +39,18 @@ const HEADERS = {
 /** What the page is sent. */
 export interface DashboardState {
   version: string;
-  /** Whether there is a Restart button. */
+  /** Whether there are Restart buttons. */
   restart: boolean;
-  pi: PiSnapshot;
+  pis: PiSnapshot[];
 }
 
 export class Dashboard {
-  readonly #monitor: Pick<PiMonitor, 'snapshot' | 'restart'>;
+  readonly #monitors: Pick<PiMonitor, 'snapshot' | 'restart'>[];
   readonly #restart: boolean;
   readonly #server: Server;
 
-  constructor(monitor: Pick<PiMonitor, 'snapshot' | 'restart'>, restart = false) {
-    this.#monitor = monitor;
+  constructor(monitors: Pick<PiMonitor, 'snapshot' | 'restart'>[], restart = false) {
+    this.#monitors = monitors;
     this.#restart = restart;
     this.#server = createServer((request, response) => {
       this.#handle(request, response).catch(() => send(response, 500, 'text/plain; charset=utf-8', 'Something went wrong'));
@@ -79,13 +79,14 @@ export class Dashboard {
   }
 
   state(): DashboardState {
-    return { version: VERSION, restart: this.#restart, pi: this.#monitor.snapshot() };
+    return { version: VERSION, restart: this.#restart, pis: this.#monitors.map((monitor) => monitor.snapshot()) };
   }
 
   async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     const { pathname } = new URL(request.url ?? '/', 'http://dashboard');
-    if (request.method === 'POST' && pathname === '/restart') {
-      await this.#act(request, response);
+    const target = request.method === 'POST' && /^\/pi\/(\d+)\/restart$/.exec(pathname);
+    if (target) {
+      await this.#act(request, response, this.#monitors[Number(target[1])]);
       return;
     }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
@@ -102,10 +103,12 @@ export class Dashboard {
     }
   }
 
-  /** `POST /restart` with a JSON body, from the home network and to it. */
-  async #act(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  /** `POST /pi/<index>/restart` with a JSON body, from the home network and to it. */
+  async #act(request: IncomingMessage, response: ServerResponse, monitor: Pick<PiMonitor, 'restart'> | undefined): Promise<void> {
     request.resume();
-    if (!this.#restart) {
+    if (!monitor) {
+      json(response, 404, { error: 'No such Pi' });
+    } else if (!this.#restart) {
       json(response, 403, { error: 'The button is switched off in the settings' });
     } else if (!isLocalAddress(request.socket.remoteAddress) || !isLocalHost(request.headers.host)) {
       json(response, 403, { error: 'Only from the home network' });
@@ -113,7 +116,7 @@ export class Dashboard {
       json(response, 415, { error: 'Send JSON' });
     } else {
       try {
-        await this.#monitor.restart();
+        await monitor.restart();
         json(response, 200, { ok: true });
       } catch (error) {
         json(response, 502, { error: (error as Error).message });

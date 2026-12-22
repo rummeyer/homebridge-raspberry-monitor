@@ -10,7 +10,7 @@ import type { API, PlatformAccessory } from 'homebridge';
 
 import { PiAccessory } from '../src/accessory.ts';
 import { PiMonitor } from '../src/monitor.ts';
-import { config, readings, testLog } from './helpers.ts';
+import { config, fakePi, readings, testLog } from './helpers.ts';
 
 const { Characteristic, Service } = hap;
 const api = { hap } as unknown as API;
@@ -24,7 +24,7 @@ const platformAccessory = () => new hap.Accessory('Raspberry Pi', hap.uuid.gener
 function setUp(raw: Record<string, unknown> = {}, accessory = platformAccessory()) {
   const pi = { now: readings() };
   const log = testLog();
-  const monitor = new PiMonitor(config(raw), log, { read: async () => pi.now });
+  const monitor = new PiMonitor(config(raw), log, fakePi(() => pi.now));
   new PiAccessory(api, accessory, monitor);
   return { pi, log, monitor, accessory };
 }
@@ -63,7 +63,9 @@ test('a stopped fan sets off the alarm, logged once, and it ends', async () => {
   pi.now = readings({ at: 61_000 });
   await monitor.poll();
   assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 0);
-  assert.deepEqual(log.lines, ['warn: Alarm: The fan does not turn', 'info: Alarm over']);
+  assert.deepEqual(log.lines, [
+    'info: Raspberry Pi: Raspberry Pi 5 Model B Rev 1.0, 59.9 °C, fan at 0 rpm', 'warn: Raspberry Pi: alarm: The fan does not turn', 'info: Raspberry Pi: alarm over',
+  ]);
 });
 
 test('without a fan there is no Fan, also not one from before', async () => {
@@ -104,14 +106,14 @@ test('a machine without a temperature says so, and the sensor is not active', as
   await wait(0);
   monitor.stop();
   assert.equal(value(accessory, Service.TemperatureSensor, 'temperature', Characteristic.StatusActive), false);
-  assert.match(log.lines[0]!, /^warn: No CPU temperature/);
+  assert.match(log.lines[0]!, /^warn: Raspberry Pi: no CPU temperature/);
 });
 
 test('the Restart switch is there only if switched on, restarts, and turns itself off', async () => {
   assert.equal(setUp().accessory.getServiceById(Service.Switch, 'restart'), undefined);
   let restarts = 0;
   const log = testLog();
-  const monitor = new PiMonitor(config({ sensors: { restart: true } }), log, { read: async () => readings() }, async () => void restarts++);
+  const monitor = new PiMonitor(config({ sensors: { restart: true } }), log, fakePi(() => readings(), () => void restarts++));
   const accessory = platformAccessory();
   new PiAccessory(api, accessory, monitor);
   const on = accessory.getServiceById(Service.Switch, 'restart')!.getCharacteristic(Characteristic.On);
@@ -126,10 +128,50 @@ test('the Restart switch is there only if switched on, restarts, and turns itsel
 
 test('a Restart that is not allowed fails in HomeKit and says why in the log', async () => {
   const log = testLog();
-  const monitor = new PiMonitor(config({ sensors: { restart: true } }), log, { read: async () => readings() }, async () => Promise.reject(new Error('not allowed')));
+  const monitor = new PiMonitor(config({ sensors: { restart: true } }), log, fakePi(() => readings(), () => Promise.reject(new Error('not allowed'))));
   const accessory = platformAccessory();
   new PiAccessory(api, accessory, monitor);
   await assert.rejects(accessory.getServiceById(Service.Switch, 'restart')!.getCharacteristic(Characteristic.On).handleSetRequest(true));
-  assert.deepEqual(log.lines, ['error: not allowed']);
+  assert.deepEqual(log.lines, ['error: Raspberry Pi: not allowed']);
+  assert.equal(monitor.restarting, false);
+});
+
+test('while a Pi does not answer: the sensors are not active and keep their values, the loads stop, and after a while the alarm goes off', async () => {
+  const clock = { now: 0, up: true };
+  const log = testLog();
+  const monitor = new PiMonitor(config(), log, fakePi(() => (clock.up ? readings({ at: clock.now }) : Promise.reject(new Error('no route')))), () => clock.now);
+  const accessory = platformAccessory();
+  new PiAccessory(api, accessory, monitor);
+  await monitor.poll();
+  clock.up = false;
+  clock.now = 15_000;
+  await monitor.poll();
+  assert.equal(value(accessory, Service.TemperatureSensor, 'temperature', Characteristic.StatusActive), false);
+  assert.equal(Math.round(Number(value(accessory, Service.TemperatureSensor, 'temperature', Characteristic.CurrentTemperature))), 60);
+  assert.equal(value(accessory, Service.Fanv2, 'cpu', Characteristic.Active), 0);
+  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 0);
+  clock.now = 195_000;
+  await monitor.poll();
+  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 1);
+  clock.up = true;
+  clock.now = 210_000;
+  await monitor.poll();
+  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 0);
+  assert.equal(value(accessory, Service.TemperatureSensor, 'temperature', Characteristic.StatusActive), true);
+  assert.deepEqual(log.lines.slice(1), [
+    'warn: Raspberry Pi: could not be read: no route', 'warn: Raspberry Pi: alarm: It does not answer', 'info: Raspberry Pi: answers again', 'info: Raspberry Pi: alarm over',
+  ]);
+});
+
+test('a restart is over once the Pi has been up for less long than that', async () => {
+  const clock = { now: 0, uptime: 9000 };
+  const monitor = new PiMonitor(config(), testLog(), fakePi(() => readings({ uptimeSeconds: clock.uptime })), () => clock.now);
+  await monitor.poll();
+  await monitor.restart();
+  clock.now = 10_000;
+  await monitor.poll();
+  assert.equal(monitor.restarting, true, 'still going down');
+  Object.assign(clock, { now: 60_000, uptime: 20 });
+  await monitor.poll();
   assert.equal(monitor.restarting, false);
 });

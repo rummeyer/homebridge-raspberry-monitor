@@ -4,13 +4,15 @@
  * has to be clearly over before it ends, so an alarm at the limit does not
  * come and go, with a message to the phone each time.
  */
-import type { PluginConfig } from './config.ts';
+import type { PiConfig } from './config.ts';
 import type { Readings } from './readings.ts';
 
-export type Reason = 'fan' | 'heat' | 'power' | 'storage';
+export type Reason = 'fan' | 'heat' | 'power' | 'storage' | 'offline';
 
 /** How long a stopped fan or the heat has to last before it is an alarm. */
 export const HOLD_MS = 30_000;
+/** How long another Pi may be silent: longer than a restart takes. */
+export const OFFLINE_MS = 3 * 60_000;
 /** How long the voltage has to be fine again before that alarm ends. */
 export const VOLTAGE_CLEAR_MS = 5 * 60_000;
 /** How far below its limit the temperature, in °C, and the storage, in %, end their alarm. */
@@ -18,13 +20,13 @@ export const COOLED_BY = 5;
 export const FREED_BY = 2;
 
 export class AlarmTracker {
-  readonly #config: PluginConfig;
+  readonly #config: PiConfig;
   /** Since when a reason has been seen without a break. */
   readonly #since = new Map<Reason, number>();
   readonly #active = new Map<Reason, string>();
   #lastLowVoltage = 0;
 
-  constructor(config: PluginConfig) {
+  constructor(config: PiConfig) {
     this.#config = config;
   }
 
@@ -40,6 +42,7 @@ export class AlarmTracker {
   update(readings: Readings): void {
     const { at, fan, temperature, throttling, storage } = readings;
     const { alarms, maxTemperature, maxStorage } = this.#config;
+    this.#judge('offline', false, false, 0, at, '');
 
     if (alarms.fan) {
       const stopped = fan !== undefined && fan.drive > 0 && fan.rpm === 0;
@@ -63,6 +66,18 @@ export class AlarmTracker {
     if (alarms.storage) {
       const used = storage?.usedPercent;
       this.#judge('storage', used !== undefined && used >= maxStorage, used !== undefined && used > maxStorage - FREED_BY, 0, at, `The storage is ${used} % full`);
+    }
+  }
+
+  /** It could not be read. What was wrong before stays so; what was about to be is forgotten. */
+  silent(at: number): void {
+    for (const reason of [...this.#since.keys()]) {
+      if (reason !== 'offline' && !this.#active.has(reason)) {
+        this.#since.delete(reason);
+      }
+    }
+    if (this.#config.alarms.offline) {
+      this.#judge('offline', true, true, OFFLINE_MS, at, 'It does not answer');
     }
   }
 
