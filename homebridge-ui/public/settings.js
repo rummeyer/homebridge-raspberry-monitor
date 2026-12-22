@@ -47,8 +47,10 @@
   .rm-section > h6 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .65; margin-bottom: .5rem; }
   .rm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem 1rem; }
   .rm-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .35rem 1rem; }
-  .rm-script { display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(12rem, 2.4fr) auto auto; gap: .5rem .75rem; align-items: center; margin-bottom: .5rem; }
-  @media (max-width: 36rem) { .rm-script { grid-template-columns: 1fr auto; } }
+  .rm-script { display: grid; grid-template-columns: auto minmax(7rem, 1fr) minmax(12rem, 2.4fr) auto auto; gap: .5rem .75rem; align-items: center; margin-bottom: .5rem; }
+  @media (max-width: 36rem) { .rm-script { grid-template-columns: auto 1fr auto; } .rm-command { grid-column: 2 / -1; } .rm-sudo { grid-column: 2; } }
+  .rm-script .form-check { margin-bottom: 0; }
+  .rm-off input[type=text] { opacity: .5; }
   .rm-help { font-size: .78rem; opacity: .65; margin-top: .2rem; }
   .rm-error { font-size: .78rem; color: #d64545; margin-top: .2rem; }
   .rm-more input::placeholder, .rm-section input::placeholder { font-style: italic; opacity: .45; }
@@ -364,16 +366,27 @@
           const command = text(script.command, 'systemctl start pi-update.service', set('command'));
           name.setAttribute('aria-label', 'Name');
           command.setAttribute('aria-label', 'Command');
-          return el('div', { class: 'rm-script' }, name, command,
-            check(`rm-script-${index}`, 'sudo', script.sudo === true, (on) => {
-              setOrDrop(script, 'sudo', on, false);
-              keep();
-            }),
+          command.classList.add('rm-command');
+          const enabled = check(`rm-script-on-${index}`, '', script.enabled !== false, (on) => {
+            setOrDrop(script, 'enabled', on, true);
+            line.classList.toggle('rm-off', !on);
+            keep();
+          });
+          const tick = enabled.querySelector('input');
+          tick.title = 'Off: no switch and no button, until it is on again';
+          tick.setAttribute('aria-label', 'On');
+          const sudo = check(`rm-script-${index}`, 'sudo', script.sudo === true, (on) => {
+            setOrDrop(script, 'sudo', on, false);
+            keep();
+          });
+          sudo.classList.add('rm-sudo');
+          const line = el('div', { class: script.enabled === false ? 'rm-script rm-off' : 'rm-script' }, enabled, name, command, sudo,
             askTwice(el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger' }, 'Delete'), () => {
               list.splice(index, 1);
               keep();
               show();
             }));
+          return line;
         }),
         el('button', {
           type: 'button', class: 'btn btn-sm btn-primary',
@@ -381,10 +394,10 @@
             list.push({});
             keep();
             show();
-            box.querySelector('.rm-script:last-of-type input')?.focus();
+            box.querySelector('.rm-script:last-of-type input[type=text]')?.focus();
           },
         }, '+ Add script'),
-        el('div', { class: 'rm-help' }, 'Each is a switch that runs a command on the Pi. ', el('a', { href: README_SCRIPTS, target: '_blank', rel: 'noopener' }, 'sudo needs a right first')),
+        el('div', { class: 'rm-help' }, 'Each is a switch that runs a command on the Pi; untick one to take it away for a while. ', el('a', { href: README_SCRIPTS, target: '_blank', rel: 'noopener' }, 'sudo needs a right first')),
       ]);
       show();
       return box;

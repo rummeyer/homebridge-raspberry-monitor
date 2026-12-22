@@ -52,6 +52,11 @@ test('whole numbers in their range only', () => {
   }
 });
 
+test('scripts: one switched off is left out, and its name is free', () => {
+  const scripts = [{ name: 'Update', command: 'x', enabled: false }, { name: 'Update', command: 'y', enabled: true }, { name: 'Tidy', command: 'z', enabled: false }];
+  assert.deepEqual(readConfig({ pis: [{ scripts }] }).config.pis[0]!.scripts, [{ name: 'Update', command: 'y', sudo: false }]);
+});
+
 test('scripts: those with a name and a command, each name once', () => {
   const scripts = [{ name: ' Update ', command: 'x y', sudo: true }, { name: 'Update', command: 'z' }, { name: 'Empty' }, { command: 'z' }, null, { name: 'Tidy', command: 'rm x; ls', sudo: 'yes' }];
   assert.deepEqual(readConfig({ pis: [{ scripts }] }).config.pis[0]!.scripts, [

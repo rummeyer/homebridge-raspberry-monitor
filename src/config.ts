@@ -149,8 +149,8 @@ export function readPi(raw: unknown): { pi: PiConfig; problems: string[] } {
   for (const raw of Array.isArray(entry.scripts) ? entry.scripts : []) {
     const given = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
     const script = { name: text(given.name), command: text(given.command), sudo: flag(given.sudo, false) };
-    // One not filled in yet, or a second under the same name, is no reason to do without the Pi.
-    if (script.name && script.command && !pi.scripts.some((other) => other.name === script.name)) {
+    // One switched off, not filled in yet, or a second under the same name is left out, not the Pi.
+    if (flag(given.enabled, true) && script.name && script.command && !pi.scripts.some((other) => other.name === script.name)) {
       pi.scripts.push(script);
     }
   }

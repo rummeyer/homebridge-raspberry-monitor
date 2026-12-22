@@ -160,6 +160,11 @@
               "items": {
                 "type": "object",
                 "properties": {
+                  "enabled": {
+                    "title": "On",
+                    "type": "boolean",
+                    "default": true
+                  },
                   "name": {
                     "title": "Name",
                     "type": "string",
@@ -285,6 +290,7 @@
           "title": "Scripts",
           "buttonText": "Add a script",
           "items": [
+            "pis[].scripts[].enabled",
             "pis[].scripts[].name",
             "pis[].scripts[].command",
             "pis[].scripts[].sudo"

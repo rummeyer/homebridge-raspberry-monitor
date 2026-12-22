@@ -211,6 +211,10 @@ Pi's settings, with a name and the command.
 The switch is on while the script runs, for an hour at most, and cannot stop it
 halfway. If the script fails, the alarm goes off, and the log says why.
 
+The checkbox before a script turns it off for a while: its switch and its button
+go, its settings stay. Back on, the switch is a new one to the Home app, so
+automations with it have to be set again.
+
 Scripts run as the user Homebridge runs as, or the one you log in as. Tick
 **sudo** for a command that needs an administrator. With a password in the
 settings, that is all, if the user may use `sudo`; without one, give the user
@@ -276,7 +280,7 @@ one, read over SSH.
 | `hostKey` | the first seen | See below |
 | `sensors` | all on | `temperature`, `alarm`, `fan`, `cpu`, `memory`, `storage`; and `restart` and `updates`, which are off |
 | `alarms` | all on | `fan`, `heat`, `power`, `storage`, `offline`, `script` |
-| `scripts` | none | Each with a `name`, a `command` and, if it needs an administrator, `"sudo": true` |
+| `scripts` | none | Each with a `name`, a `command` and, if it needs an administrator, `"sudo": true`; `"enabled": false` turns one off |
 | `maxTemperature` | `80` | Too hot from, in °C |
 | `maxStorage` | `90` | Nearly full from, in % |
 

@@ -6,6 +6,10 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- A checkbox before each script turns it off for a while, without deleting it.
+
 ### Changed
 
 - Fan Speed is the accessory's first and main part, or CPU on a Pi without a
