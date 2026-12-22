@@ -24,10 +24,17 @@
 
 ---
 
-A Raspberry Pi whose **fan has stopped** goes on running, only hot and slow, and
-nobody notices. This plugin does: the alarm reaches your phone as a **critical
-alert** from HomeKit. It also goes off when the **power supply** is too weak,
-the **SD card or SSD** is nearly full, or another Pi **does not answer**.
+**Why this exists:** one day the fan of my Raspberry Pi 5 stood still. The Pi
+drove it at full speed, but it reported **0 rpm**; the CPU was at **86 °C** and
+**throttling**, slowing itself down so as not to overheat. Homebridge ran on as
+if nothing was wrong, and nothing told me. I only noticed by looking at the fan.
+After switching the Pi off and on again it turned, and the CPU was back to
+between 60 and 72 °C.
+
+This plugin would have told me: when the **fan stops** or the Pi gets **too
+hot**, an alarm reaches your phone as a **critical alert** from HomeKit. It also
+goes off when the **power supply** is too weak, the **SD card or SSD** is nearly
+full, or another Pi **does not answer**.
 
 **Nothing to install on a Pi.** Everything comes from files Linux keeps anyway,
 and from `vcgencmd`, which is part of Raspberry Pi OS. The Pi Homebridge runs
