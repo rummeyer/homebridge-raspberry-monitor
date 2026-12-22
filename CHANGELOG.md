@@ -6,6 +6,11 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Fan Speed is the accessory's main part, or CPU on a Pi without a fan, rather
+  than the temperature.
+
 ## [0.4.2] — 2026-12-22
 
 The first release.

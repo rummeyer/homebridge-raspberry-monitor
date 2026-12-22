@@ -79,6 +79,8 @@ Each Pi is one accessory. Every part can be switched on or off in the settings.
 HomeKit has no service for a load or a fill level, so a fan and a humidity
 sensor stand in. Tapping a fan changes nothing; it goes back.
 
+The main part, for the Pi as one tile, is **Fan Speed**, or **CPU** without a fan.
+
 ### The alarm
 
 | Reason | Goes off | Is over |

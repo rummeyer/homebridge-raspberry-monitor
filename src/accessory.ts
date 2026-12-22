@@ -78,6 +78,7 @@ export class PiAccessory {
     if (!sensors.fan) {
       this.#fanService('fan', 'Fan Speed', false);
     }
+    this.#choosePrimary();
   }
 
   /** A switch per script in the settings, on while it runs; those no longer there go. */
@@ -102,6 +103,20 @@ export class PiAccessory {
           this.#bounce(service, Characteristic.On, running);
         }
       });
+    }
+  }
+
+  /**
+   * The part the Home app shows the Pi as while it is one tile: its fan, or
+   * else a load. Never a switch, which a stray tap on the tile could press.
+   */
+  #choosePrimary(): void {
+    const { Service } = this.#api.hap;
+    const primary = this.#find(Service.Fanv2, 'fan') ?? this.#find(Service.Fanv2, 'cpu') ?? this.#find(Service.Fanv2, 'memory');
+    for (const service of this.#accessory.services) {
+      if (service.isPrimaryService !== (service === primary)) {
+        service.setPrimaryService(service === primary);
+      }
     }
   }
 
@@ -134,6 +149,7 @@ export class PiAccessory {
     // Only now is it known whether there is a fan.
     if (config.sensors.fan) {
       this.#fanService('fan', 'Fan Speed', readings.fan !== undefined);
+      this.#choosePrimary();
     }
 
     const info = this.#accessory.getService(Service.AccessoryInformation)!;

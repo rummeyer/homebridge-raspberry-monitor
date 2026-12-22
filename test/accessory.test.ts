@@ -254,3 +254,16 @@ test('nobody asks for updates unless the sensor is on', async () => {
   await monitor.poll();
   assert.equal(monitor.updates, undefined);
 });
+
+test('the main part is the fan, without one the CPU load, and only ever one', async () => {
+  const main = (accessory: ReturnType<typeof platformAccessory>) => accessory.services.filter((service) => service.isPrimaryService).map((service) => service.subtype);
+  const pi = { now: readings({ fan: undefined }) };
+  const accessory = platformAccessory();
+  const monitor = new PiMonitor(config({ sensors: { restart: true } }), testLog(), fakePi(() => pi.now));
+  new PiAccessory(api, accessory, monitor);
+  await monitor.poll();
+  assert.deepEqual(main(accessory), ['cpu']);
+  pi.now = readings();
+  await monitor.poll();
+  assert.deepEqual(main(accessory), ['fan']);
+});
