@@ -2,7 +2,7 @@
  * The settings page's form, as Synology Monitor's: one Raspberry Pi at a
  * time, picked from a list, and below it the General settings with the link
  * to the dashboard under its switch. The login shows only for a Pi with a
- * host, and what is rarely needed is under Advanced.
+ * host, and what is rarely needed is folded up.
  *
  * Drawn here from the config as Homebridge has it, rather than with
  * Homebridge's generated form, which is kept hidden. Changes go to Homebridge
@@ -285,11 +285,22 @@
         keep('password', value);
         showError(password, passwordError());
       }, 'password');
+      const connection = el('details', { class: 'rm-more mt-3', open: Boolean(pi.port || pi.privateKey || pi.hostKey) },
+        el('summary', {}, 'Advanced'),
+        el('div', { class: 'rm-grid' },
+        limit(pi, 'Port', 'port', 1, 65535),
+        field('Private key', text(pi.privateKey, '/path/to/key', (value) => {
+          keep('privateKey', value.trim());
+          showError(password, passwordError());
+        }), 'Its path on the Homebridge machine, in place of a password.'),
+        field('Host key', text(pi.hostKey, 'SHA256:…', (value) => keep('hostKey', value.trim())), 'Only when the log asks for it.')));
+
       const login = el('div', { class: 'rm-section', hidden: !pi.host },
         el('h6', {}, 'SSH login'),
         el('div', { class: 'rm-grid' },
           field('Username', username, 'A user that may log in there.', userError()),
-          field('Password', password, '', passwordError())));
+          field('Password', password, '', passwordError())),
+        connection);
 
       /** The login as it was when the host was emptied, to have it back once there is one again. */
       let aside = {};
@@ -305,20 +316,11 @@
           }
         }
         login.hidden = !pi.host;
-        connection.hidden = !pi.host;
         showError(host, hostError());
         showError(username, userError());
         showError(password, passwordError());
       });
       host.id = 'rm-host';
-
-      const connection = el('div', { class: 'rm-grid mb-3', hidden: !pi.host },
-        limit(pi, 'Port', 'port', 1, 65535),
-        field('Private key', text(pi.privateKey, '/path/to/key', (value) => {
-          keep('privateKey', value.trim());
-          showError(password, passwordError());
-        }), 'Its path on the Homebridge machine, in place of a password.'),
-        field('Host key', text(pi.hostKey, 'SHA256:…', (value) => keep('hostKey', value.trim())), 'Only when the log asks for it.'));
 
       return el('div', {},
         el('div', { class: 'rm-section' },
@@ -331,13 +333,12 @@
           el('h6', {}, 'Alarm'),
           el('div', { class: 'rm-grid' },
             limit(pi, 'Too hot from (°C)', 'maxTemperature', 40, 110),
-            limit(pi, 'Storage nearly full from (%)', 'maxStorage', 10, 100))),
-        scripts(pi),
-        el('details', { class: 'rm-more rm-section', open: Boolean(pi.port || pi.privateKey || pi.hostKey || pi.alarms) },
-          el('summary', {}, 'Advanced'),
-          connection,
-          el('div', { class: 'form-label mb-1' }, 'The alarm goes off when'),
-          checks(pi, 'alarms', ALARMS)));
+            limit(pi, 'Storage nearly full from (%)', 'maxStorage', 10, 100)),
+          el('details', { class: 'rm-more mt-3', open: Boolean(pi.alarms) },
+            el('summary', {}, 'Alarm triggers'),
+            checks(pi, 'alarms', ALARMS))),
+        scripts(pi));
+
     }
 
     /** The Pi's scripts, a line each; one without a name or a command does nothing yet. */

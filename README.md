@@ -91,7 +91,7 @@ sensor stand in. Tapping a fan changes nothing; it goes back.
 | **A script fails** | At once | Once it is run again, or after an hour |
 
 The reason is in the log and on the dashboard. The limits are in the settings,
-and each reason can be switched off there, under *Advanced*. Switch **The fan
+and each reason can be switched off there, under *Alarm triggers*. Switch **The fan
 stops** off for a fan that has no speed signal: it always reports 0 turns.
 
 The Pi Homebridge runs on cannot report that it is off or has crashed. For
@@ -162,7 +162,7 @@ the Alarm in its notification settings in the Home app.
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/settings-dark.png">
-    <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/settings-light.png" alt="The plugin's settings: a Raspberry Pi picked from a list with Add and Delete, its name and host, the SSH login, the accessories as tick boxes, the alarm limits, Advanced, and General with the dashboard" width="560">
+    <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/settings-light.png" alt="The plugin's settings: a Raspberry Pi picked from a list with Add and Delete, its name and host, the accessories as tick boxes, the alarm limits, the scripts, and General with the dashboard" width="560">
   </picture>
 </p>
 
@@ -317,7 +317,7 @@ key** under *Advanced*.
 [Restarting a Pi](#restarting-a-pi).
 
 **The fan alarm goes off although the fan turns**: the fan has no speed signal.
-Switch off **The fan stops** under *Advanced*.
+Switch off **The fan stops** under *Alarm triggers*.
 
 **"may not run as administrator"**: the right for that command is missing or
 not the same to the letter, see [Scripts](#scripts).
