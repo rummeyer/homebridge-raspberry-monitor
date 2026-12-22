@@ -22,6 +22,15 @@ const BOUNCE_MS = 1000;
 
 type FanKey = 'fan' | 'cpu' | 'memory';
 
+/**
+ * What the Home app calls a service by its type, in English and German. When
+ * a Pi is added it may write these over the plugin's names, a number behind
+ * all but the first; nobody means them.
+ */
+const GENERIC = /^(temperature sensor|temperatursensor|leak sensor|lecksensor|humidity sensor|feuchtigkeitssensor|fan|ventilator|switch|schalter)( \d+)?$/i;
+
+export const isGenericName = (name: unknown): boolean => typeof name === 'string' && GENERIC.test(name.trim());
+
 export class PiAccessory {
   readonly #api: API;
   readonly #accessory: PlatformAccessory;
@@ -61,7 +70,7 @@ export class PiAccessory {
       }
     });
     if (!sensors.fan) {
-      this.#fanService('fan', 'Fan', false);
+      this.#fanService('fan', 'Fan Speed', false);
     }
   }
 
@@ -83,7 +92,7 @@ export class PiAccessory {
     }
     // Only now is it known whether there is a fan.
     if (config.sensors.fan) {
-      this.#fanService('fan', 'Fan', readings.fan !== undefined);
+      this.#fanService('fan', 'Fan Speed', readings.fan !== undefined);
     }
 
     const info = this.#accessory.getService(Service.AccessoryInformation)!;
@@ -144,8 +153,9 @@ export class PiAccessory {
   /**
    * The service of *type* and *subtype*, added if it is *wanted* and not
    * there, removed if it is there and not wanted. Named with
-   * ConfiguredName, which is what the Home app shows; one the user renamed
-   * in the Home app keeps its name.
+   * ConfiguredName, which is what the Home app shows. One the user renamed
+   * in the Home app keeps its name; one the Home app named by its type gets
+   * its own back.
    */
   #service(type: WithUUID<typeof ServiceType>, subtype: string, name: string, wanted: boolean): ServiceType | undefined {
     const { Characteristic } = this.#api.hap;
@@ -156,19 +166,25 @@ export class PiAccessory {
       }
       return undefined;
     }
-    if (existing) {
-      return existing;
-    }
-    const service = this.#accessory.addService(type, name, subtype);
+    const service = existing ?? this.#accessory.addService(type, name, subtype);
     if (!service.testCharacteristic(Characteristic.ConfiguredName)) {
       service.addOptionalCharacteristic(Characteristic.ConfiguredName);
     }
-    service.setCharacteristic(Characteristic.ConfiguredName, name);
+    const shown = service.getCharacteristic(Characteristic.ConfiguredName);
+    if (!existing || isGenericName(shown.value)) {
+      service.updateCharacteristic(Characteristic.Name, name);
+      service.updateCharacteristic(Characteristic.ConfiguredName, name);
+    }
+    shown.onSet((given) => {
+      if (isGenericName(given)) {
+        this.#bounce(service, Characteristic.ConfiguredName, () => name);
+      }
+    });
     return service;
   }
 
   /** Puts a characteristic someone changed back to what it shows, a moment later. */
-  #bounce(service: ServiceType, characteristic: WithUUID<new () => CharacteristicType>, value: () => boolean | number): void {
+  #bounce(service: ServiceType, characteristic: WithUUID<new () => CharacteristicType>, value: () => boolean | number | string): void {
     setTimeout(() => service.updateCharacteristic(characteristic, value()), BOUNCE_MS);
   }
 }

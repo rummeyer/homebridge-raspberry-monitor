@@ -60,7 +60,7 @@ Each Pi is one accessory. Every part can be switched on or off in the settings.
 | --- | --- | --- |
 | **Temperature** | Temperature sensor | The CPU temperature |
 | **Alarm** | Leak sensor | Goes off when something is wrong, see below |
-| **Fan** | Fan | The Pi's own fan: on while it turns, its speed how hard it is driven. Only with a fan on the Pi's fan connector. |
+| **Fan Speed** | Fan | The Pi's own fan: on while it turns, its speed how hard it is driven. Only with a fan on the Pi's fan connector. |
 | **CPU** | Fan | Its speed is the CPU load, in % |
 | **Memory** | Fan | Its speed is the memory in use, in % |
 | **Storage** | Humidity sensor | Its humidity is how full the SD card or SSD is, in % |

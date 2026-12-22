@@ -8,7 +8,7 @@ import { after, test } from 'node:test';
 import * as hap from '@homebridge/hap-nodejs';
 import type { API, PlatformAccessory } from 'homebridge';
 
-import { PiAccessory } from '../src/accessory.ts';
+import { isGenericName, PiAccessory } from '../src/accessory.ts';
 import { PiMonitor } from '../src/monitor.ts';
 import { config, fakePi, readings, testLog } from './helpers.ts';
 
@@ -174,4 +174,33 @@ test('a restart is over once the Pi has been up for less long than that', async 
   Object.assign(clock, { now: 60_000, uptime: 20 });
   await monitor.poll();
   assert.equal(monitor.restarting, false);
+});
+
+test('a name the Home app gives by type is put back, at once and at the next start; one the user gives stays', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const accessory = platformAccessory();
+  const monitor = new PiMonitor(config(), testLog(), fakePi(() => readings()));
+  new PiAccessory(api, accessory, monitor);
+  await monitor.poll();
+  const name = (type: typeof Service.Fanv2, subtype: string) => accessory.getServiceById(type, subtype)!.getCharacteristic(Characteristic.ConfiguredName);
+  assert.equal(name(Service.Fanv2, 'fan').value, 'Fan Speed');
+  await name(Service.Fanv2, 'cpu').handleSetRequest('Ventilator 2');
+  await name(Service.Fanv2, 'memory').handleSetRequest('RAM');
+  t.mock.timers.tick(1000);
+  assert.equal(name(Service.Fanv2, 'cpu').value, 'CPU');
+  assert.equal(name(Service.Fanv2, 'memory').value, 'RAM');
+
+  name(Service.LeakSensor, 'alarm').updateValue('Lecksensor');
+  new PiAccessory(api, accessory, new PiMonitor(config(), testLog(), fakePi(() => readings())));
+  assert.equal(name(Service.LeakSensor, 'alarm').value, 'Alarm');
+  assert.equal(name(Service.Fanv2, 'memory').value, 'RAM');
+});
+
+test('only names by type are generic', () => {
+  for (const name of ['Fan', 'Ventilator 3', 'Temperatursensor', 'Leak Sensor']) {
+    assert.equal(isGenericName(name), true, name);
+  }
+  for (const name of ['CPU', 'Fan Speed', 'Ventilator Pi', 'Alarm', '', undefined]) {
+    assert.equal(isGenericName(name), false, String(name));
+  }
 });
