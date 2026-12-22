@@ -114,6 +114,10 @@ If the right is missing, the log and the dashboard say so.
 Without any, the plugin shows the Pi Homebridge runs on. **+ Add** adds another
 one, read over SSH.
 
+<p align="center">
+  <img src="docs/settings.png" alt="The settings of one Raspberry Pi: name and host, the accessories, the alarm limits, and General with the dashboard" width="600">
+</p>
+
 | For each Pi, in `pis` | Default | |
 | --- | --- | --- |
 | `name` | `Raspberry Pi` | On the dashboard, and in HomeKit when it is first added |
@@ -149,7 +153,7 @@ one, read over SSH.
 **The host key** tells one Pi from an impostor. The plugin remembers it from the
 first connection and sends no password to a Pi with another one. After you set
 a Pi up anew its key is a new one; the log then shows it, to enter as **Host
-key**.
+key** under *Advanced*.
 
 **After a refused login** the plugin waits five minutes before it tries again,
 so the Pi does not lock it out. Restart the child bridge to try at once.

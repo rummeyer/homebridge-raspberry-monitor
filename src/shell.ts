@@ -148,7 +148,7 @@ export class SshShell implements Shell {
         seen = fingerprint(key);
         const expected = this.#target.hostKey || this.#known.get();
         if (expected && expected !== seen) {
-          wrongKey = new Error(`its host key is not the one known: now ${seen}. If you set it up anew, enter this as Host key in the settings`);
+          wrongKey = new Error(`its host key is not the one known: now ${seen}. If you set it up anew, enter this as Host key under Advanced in the settings`);
           return false;
         }
         return true;

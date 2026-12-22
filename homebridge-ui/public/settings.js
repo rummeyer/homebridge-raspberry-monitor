@@ -1,8 +1,8 @@
 /**
  * The settings page's form, as Synology Monitor's: one Raspberry Pi at a
- * time, picked from a list — where it is, what HomeKit shows, what sets off
- * its alarm — and below it the General settings with the link to the
- * dashboard under its switch.
+ * time, picked from a list, and below it the General settings with the link
+ * to the dashboard under its switch. The login shows only for a Pi with a
+ * host, and what is rarely needed is under Advanced.
  *
  * Drawn here from the config as Homebridge has it, rather than with
  * Homebridge's generated form, which is kept hidden. Changes go to Homebridge
@@ -20,20 +20,22 @@
   const README = 'https://www.npmjs.com/package/homebridge-raspberry-monitor#restarting-a-pi';
   const SENSORS = [
     ['temperature', 'Temperature', 'The CPU temperature'],
-    ['alarm', 'Alarm', 'A leak sensor that goes off when something is wrong'],
-    ['fan', 'Fan', "The Pi's own fan and its speed, if it has one"],
+    ['alarm', 'Alarm', 'A leak sensor for when something is wrong'],
+    ['fan', 'Fan', 'Its own fan, if it has one'],
     ['cpu', 'CPU', 'A fan whose speed is the CPU load'],
     ['memory', 'Memory', 'A fan whose speed is the memory in use'],
-    ['storage', 'Storage', 'A humidity sensor: how full the SD card or SSD is'],
-    ['restart', 'Restart', 'A switch that restarts the Pi. This machine has to allow it first', false],
+    ['storage', 'Storage', 'A humidity sensor: how full it is'],
+    ['restart', 'Restart', 'A switch that restarts the Pi', false],
   ];
   const ALARMS = [
-    ['fan', 'Fan stopped', 'It should turn and does not, for 30 s'],
-    ['heat', 'Too hot', 'At the limit, or slowed down by the heat, for 30 s'],
-    ['power', 'Low voltage', 'The power supply is too weak'],
-    ['storage', 'Storage nearly full', 'The SD card or SSD is at the limit'],
-    ['offline', 'Does not answer', 'Another Pi is silent for 3 minutes'],
+    ['fan', 'The fan stops'],
+    ['heat', 'It gets too hot'],
+    ['power', 'The power supply is too weak'],
+    ['storage', 'The storage is nearly full'],
+    ['offline', 'It does not answer (over SSH)'],
   ];
+  /** What only a Pi with a host has. */
+  const LOGIN = ['port', 'username', 'password', 'privateKey', 'hostKey'];
 
   const css = `
   .rm-bar { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: 1rem; }
@@ -125,8 +127,6 @@
     // Without a list the plugin shows the Pi it runs on, so the page does too.
     config.pis = Array.isArray(config.pis) ? config.pis.filter((pi) => pi && typeof pi === 'object') : [{ name: DEFAULTS.name }];
     let selected = config.pis.length ? 0 : -1;
-    /** The Pis set to be reached over SSH whose host is not typed in yet. */
-    const remote = new Set(config.pis.filter((pi) => pi.host));
     let pending;
 
     /** Hands the config to Homebridge, a moment after the last change. */
@@ -181,12 +181,7 @@
 
     /** A checkbox with a line of help under it, and anything more after that. */
     function checkField(id, label, checked, onChange, help, ...more) {
-      return el('div', {}, check(id, label, checked, onChange), el('div', { class: 'rm-help' }, help), ...more);
-    }
-
-    function choice(value, options, onChange) {
-      return el('select', { class: 'form-select form-select-sm', onchange: (e) => onChange(e.target.value) },
-        options.map(([key, label]) => el('option', { value: key, selected: key === value }, label)));
+      return el('div', {}, check(id, label, checked, onChange), help ? el('div', { class: 'rm-help' }, help) : null, ...more);
     }
 
     /** Checkboxes for the switches in `object[group]`, on unless switched off or their entry says `false`. */
@@ -235,12 +230,7 @@
       const add = el('button', {
         type: 'button', class: 'btn btn-primary',
         onclick: () => {
-          const pi = { name: uniqueName(DEFAULTS.name) };
-          // There is only one machine Homebridge runs on.
-          if (config.pis.some((other) => !remote.has(other))) {
-            remote.add(pi);
-          }
-          config.pis.push(pi);
+          config.pis.push({ name: uniqueName(DEFAULTS.name) });
           selected = config.pis.length - 1;
           changed();
           render();
@@ -264,78 +254,84 @@
     }
 
     function piForm(pi) {
-      const isRemote = remote.has(pi);
       const others = config.pis.filter((other) => other !== pi);
+      const hostError = () => {
+        if (others.some((other) => (other.host ?? '') === (pi.host ?? ''))) {
+          return pi.host ? 'Another entry has this host.' : 'This machine is in the list already: enter the address of another.';
+        }
+        return '';
+      };
+      const userError = () => (pi.host && !pi.username ? 'A username is needed.' : '');
+      const passwordError = () => (pi.host && !pi.password && !pi.privateKey ? 'A password is needed, or a private key under Advanced.' : '');
+      const keep = (key, value) => put(pi, key, value || undefined, undefined);
+
       const name = text(pi.name, DEFAULTS.name, (value) => {
-        setOrDrop(pi, 'name', value.trim() || undefined, undefined);
+        keep('name', value.trim());
         const option = container.querySelector(`.rm-bar option[value="${selected}"]`);
         if (option) {
           option.textContent = value || DEFAULTS.name;
         }
-        changed();
       });
-      const where = choice(isRemote ? 'ssh' : 'this', [['this', 'This machine'], ['ssh', 'Another, over SSH']], (value) => {
-        if (value === 'ssh') {
-          remote.add(pi);
-        } else {
-          remote.delete(pi);
-          for (const key of ['host', 'port', 'username', 'password', 'privateKey', 'hostKey']) {
-            delete pi[key];
-          }
-        }
-        changed();
-        render();
-      });
-      const twice = !isRemote && others.some((other) => !remote.has(other)) ? 'Another entry is this machine already.' : '';
-      return el('div', {},
-        el('div', { class: 'rm-section' },
-          el('div', { class: 'rm-grid' },
-            field('Name', name, 'On the dashboard, and in HomeKit when it is first added.'),
-            field('Where', where, 'The machine Homebridge runs on needs no login.', twice))),
-        isRemote ? login(pi) : null,
-        el('div', { class: 'rm-section' }, el('h6', {}, 'Accessories'), checks(pi, 'sensors', SENSORS)),
-        el('div', { class: 'rm-section' },
-          el('h6', {}, 'What sets off the alarm'),
-          checks(pi, 'alarms', isRemote ? ALARMS : ALARMS.filter(([key]) => key !== 'offline')),
-          el('div', { class: 'rm-grid mt-3' },
-            limit(pi, 'Too hot from (°C)', 'maxTemperature', 40, 110, 'The Pi slows itself down from about 80 °C.'),
-            limit(pi, 'Nearly full from (%)', 'maxStorage', 10, 100))));
-    }
-
-    /** Where another Pi is and how to log in there. */
-    function login(pi) {
-      const needed = (value, what) => (String(value ?? '').trim() ? '' : `${what} is needed.`);
-      const secretError = () => (pi.password || pi.privateKey ? '' : 'A password or a private key is needed.');
-      const keep = (key, value) => {
-        setOrDrop(pi, key, value || undefined, undefined);
-        changed();
-      };
-      const host = text(pi.host, '192.168.1.30', (value, input) => {
-        keep('host', value.trim());
-        showError(input, needed(value, 'Its address'));
-      });
-      host.id = 'rm-host';
-      const username = text(pi.username, 'pi', (value, input) => {
+      const username = text(pi.username, 'pi', (value) => {
         keep('username', value.trim());
-        showError(input, needed(value, 'A username'));
+        showError(username, userError());
       });
       const password = text(pi.password, '', (value) => {
         keep('password', value);
-        showError(password, secretError());
+        showError(password, passwordError());
       }, 'password');
-      return el('div', { class: 'rm-section' },
-        el('h6', {}, 'SSH'),
+      const login = el('div', { class: 'rm-section', hidden: !pi.host },
+        el('h6', {}, 'SSH login'),
         el('div', { class: 'rm-grid' },
-          field('Host', host, 'Its IP address or name on the home network.', needed(pi.host, 'Its address')),
-          limit(pi, 'Port', 'port', 1, 65535),
-          field('Username', username, 'Any user that may log in; nothing is changed there.', needed(pi.username, 'A username')),
-          field('Password', password, 'Kept in the Homebridge config. A private key avoids that.', secretError()),
-          field('Private key', text(pi.privateKey, '/var/lib/homebridge/.ssh/id_ed25519', (value) => {
-            keep('privateKey', value.trim());
-            showError(password, secretError());
-          }), 'Its path on the Homebridge machine, without a passphrase.'),
-          field('Host key', text(pi.hostKey, 'SHA256:…', (value) => keep('hostKey', value.trim())),
-            'Remembered by itself. Only after setting the Pi up anew: the one the log shows.')));
+          field('Username', username, 'A user that may log in there.', userError()),
+          field('Password', password, '', passwordError())));
+
+      /** The login as it was when the host was emptied, to have it back once there is one again. */
+      let aside = {};
+      const host = text(pi.host, 'This machine', (value) => {
+        keep('host', value.trim());
+        if (pi.host) {
+          Object.assign(pi, aside);
+          aside = {};
+        } else {
+          for (const key of LOGIN.filter((key) => key in pi)) {
+            aside[key] = pi[key];
+            delete pi[key];
+          }
+        }
+        login.hidden = !pi.host;
+        connection.hidden = !pi.host;
+        showError(host, hostError());
+        showError(username, userError());
+        showError(password, passwordError());
+      });
+      host.id = 'rm-host';
+
+      const connection = el('div', { class: 'rm-grid mb-3', hidden: !pi.host },
+        limit(pi, 'Port', 'port', 1, 65535),
+        field('Private key', text(pi.privateKey, '/path/to/key', (value) => {
+          keep('privateKey', value.trim());
+          showError(password, passwordError());
+        }), 'Its path on the Homebridge machine, in place of a password.'),
+        field('Host key', text(pi.hostKey, 'SHA256:…', (value) => keep('hostKey', value.trim())), 'Only when the log asks for it.'));
+
+      return el('div', {},
+        el('div', { class: 'rm-section' },
+          el('div', { class: 'rm-grid' },
+            field('Name', name, 'In HomeKit and on the dashboard.'),
+            field('Host', host, 'Empty for the machine Homebridge runs on.', hostError()))),
+        login,
+        el('div', { class: 'rm-section' }, el('h6', {}, 'Accessories'), checks(pi, 'sensors', SENSORS)),
+        el('div', { class: 'rm-section' },
+          el('h6', {}, 'Alarm'),
+          el('div', { class: 'rm-grid' },
+            limit(pi, 'Too hot from (°C)', 'maxTemperature', 40, 110),
+            limit(pi, 'Storage nearly full from (%)', 'maxStorage', 10, 100))),
+        el('details', { class: 'rm-more rm-section', open: Boolean(pi.port || pi.privateKey || pi.hostKey || pi.alarms) },
+          el('summary', {}, 'Advanced'),
+          connection,
+          el('div', { class: 'form-label mb-1' }, 'The alarm goes off when'),
+          checks(pi, 'alarms', ALARMS)));
     }
 
     /** The dashboard's address while it is switched on: this machine's, or the one the Homebridge UI was opened with. */
@@ -357,14 +353,14 @@
           checkField('rm-dashboard', 'Dashboard', config.dashboard === true, (on) => {
             put(config, 'dashboard', on, false);
             showDashboardLink();
-          }, 'A page with everything each Pi reads, without login.', dashboardLink),
+          }, 'A page with each Pi, without login.', dashboardLink),
           field('Dashboard port', number(config.dashboardPort, String(DEFAULTS.dashboardPort), (value) => {
             put(config, 'dashboardPort', wholeOrUndefined(value), DEFAULTS.dashboardPort);
             showDashboardLink();
           }))),
         el('div', { class: 'rm-grid mt-3' },
           checkField('rm-dashboard-restart', 'Restart buttons', config.dashboardRestart === true, (on) => put(config, 'dashboardRestart', on, false),
-            'On the dashboard, only for devices on the home network. This machine has to allow it first.',
+            'On the dashboard, only for devices on the home network.',
             el('div', { class: 'rm-help' }, el('a', { href: README, target: '_blank', rel: 'noopener' }, 'How to allow it'))),
           limit(config, 'Read every (s)', 'pollSeconds', MIN_POLL_SECONDS, 3600)));
     }
