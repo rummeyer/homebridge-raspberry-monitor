@@ -8,19 +8,49 @@
   Your <b>Raspberry Pis</b> in the Apple Home app &mdash; the one Homebridge runs on, and others over SSH: temperature, fan, CPU, memory and storage, and an <b>alarm</b> when the fan stops or it gets too hot. With a dashboard of its own.
 </p>
 
+<p align="center">
+  <a href="https://www.npmjs.com/package/homebridge-raspberry-monitor"><img src="https://img.shields.io/npm/v/homebridge-raspberry-monitor?label=npm" alt="npm"></a>
+  <a href="https://www.npmjs.com/package/homebridge-raspberry-monitor"><img src="https://img.shields.io/npm/dt/homebridge-raspberry-monitor" alt="Downloads"></a>
+  <a href="https://github.com/rummeyer/homebridge-raspberry-monitor/actions/workflows/build.yml"><img src="https://github.com/rummeyer/homebridge-raspberry-monitor/actions/workflows/build.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/rummeyer/homebridge-raspberry-monitor/blob/main/LICENSE"><img src="https://img.shields.io/badge/licence-MIT-blue" alt="Licence"></a>
+  <img src="https://img.shields.io/badge/homebridge-%E2%89%A5%202.0.0-purple" alt="Homebridge 2.0.0+">
+  <img src="https://img.shields.io/badge/node-22%20%7C%2024%20%7C%2026-green" alt="Node 22, 24 or 26">
+  <img src="https://img.shields.io/badge/Raspberry%20Pi-OS-c51a4a?logo=raspberrypi&logoColor=white" alt="Raspberry Pi OS">
+</p>
+
+<p align="center">
+  <a href="https://buymeacoffee.com/rummeyer"><img src="https://img.shields.io/badge/donate-Buy%20Me%20a%20Coffee-yellow" alt="Buy Me a Coffee"></a>
+</p>
+
 ---
 
-A Raspberry Pi whose fan has stopped goes on running, only hot and slow, and
+A Raspberry Pi whose **fan has stopped** goes on running, only hot and slow, and
 nobody notices. This plugin does: the alarm reaches your phone as a **critical
-alert** from HomeKit.
+alert** from HomeKit. It also goes off when the **power supply** is too weak,
+the **SD card or SSD** is nearly full, or another Pi **does not answer**.
 
 **Nothing to install on a Pi.** Everything comes from files Linux keeps anyway,
 and from `vcgencmd`, which is part of Raspberry Pi OS. The Pi Homebridge runs
-on is read directly, any other over SSH. No daemon, no cloud.
+on is read directly, any other over SSH. No daemon, no
+cloud. And a **dashboard** shows it all in the look of Apple's Home app.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/dashboard-home.png" alt="The dashboard in the Home look, with tiles for the alarm, temperature, fan, CPU, memory, storage and power supply" width="760">
+  <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/dashboard-home.png" alt="The dashboard in the Home look with two Raspberry Pis, each with tiles for the alarm, temperature, fan, CPU, memory, storage and power supply, and a Restart button" width="760">
 </p>
+
+## Contents
+
+- [In the Home app](#in-the-home-app)
+- [Dashboard](#dashboard)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Setting up](#setting-up)
+- [Restarting a Pi](#restarting-a-pi)
+- [Settings](#settings)
+- [Troubleshooting](#troubleshooting)
+- [More monitors](#more-monitors)
+- [Support](#support)
+- [Licence](#licence)
 
 ## In the Home app
 
@@ -50,11 +80,17 @@ sensor stand in. Tapping a fan changes nothing; it goes back.
 | **Does not answer** | Another Pi is silent for 3 minutes | Once it answers |
 
 The reason is in the log and on the dashboard. The limits are in the settings,
-and each reason can be switched off there. Switch **Fan stopped** off for a fan
-that has no speed signal: it always reports 0 turns.
+and each reason can be switched off there, under *Advanced*. Switch **The fan
+stops** off for a fan that has no speed signal: it always reports 0 turns.
 
 The Pi Homebridge runs on cannot report that it is off or has crashed. For
 that, watch it from another machine.
+
+### Ideas for automations
+
+- *When the Alarm detects a leak* — notify everyone at home.
+- *When the Temperature rises above 70 °C* — turn on a fan on a smart plug.
+- *When the CPU fan runs above 80 %* — turn on a light, to see a long job.
 
 ## Dashboard
 
@@ -66,6 +102,57 @@ nothing, unless you switch on the [Restart buttons](#restarting-a-pi).
 Tick **Dashboard** under *General* in the settings, save, and restart the child
 bridge. The link appears under the switch: `http://<your Homebridge machine>:8585/`. Do not
 forward the port to the internet.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/dashboard-phone.png" alt="The dashboard on a phone: two tiles side by side" height="420">
+  &nbsp;
+  <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/dashboard-dark.png" alt="The dashboard in dark mode" height="420">
+</p>
+
+## Requirements
+
+- **Homebridge 2** and **Node.js 22.18, 24 or 26**, on a Raspberry Pi or any
+  other machine
+- Raspberry Pi OS or another Linux on each Pi. Tested on a Raspberry Pi 5 with
+  Raspberry Pi OS 12. Without `vcgencmd`, as in a container, the slowing down
+  by heat is not seen; the rest works.
+- For another Pi, SSH switched on there: `sudo raspi-config` → *Interface
+  Options* → *SSH*
+
+## Installation
+
+Search for **Raspberry Monitor** under *Plugins* in the Homebridge UI and
+install it, or:
+
+```bash
+npm install -g homebridge-raspberry-monitor
+```
+
+Run it as a **child bridge**, so a Pi that does not answer never slows down the
+rest of Homebridge: the plugin's bridge settings in the Homebridge UI, or
+`"_bridge"` in config.json.
+
+## Setting up
+
+**1. The Pi Homebridge runs on** is there already: open the plugin's settings
+and save. Not on a Pi? Enter the **Host** of one.
+
+**2. Another Pi.** **+ Add** it, and fill in its host, username and password.
+To do without a password, use a private key under *Advanced*.
+
+**3. The Home app.** Restart the child bridge and add it with its code or QR
+code from the Homebridge UI. Each Pi appears as one accessory; *Show as Separate
+Tiles* in its settings puts each sensor on a tile of its own.
+
+**4. Critical alerts.** To be alerted while the phone is silent, allow them for
+the Alarm in its notification settings in the Home app.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/settings-dark.png">
+    <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/settings-light.png" alt="The plugin's settings: a Raspberry Pi picked from a list with Add and Delete, its name and host, the SSH login, the accessories as tick boxes, the alarm limits, Advanced, and General with the dashboard" width="560">
+  </picture>
+</p>
 
 ## Restarting a Pi
 
@@ -99,24 +186,10 @@ user you log in as in place of `homebridge`.
 
 If the right is missing, the log and the dashboard say so.
 
-## Requirements
-
-- **Homebridge 2** and **Node.js 22.18, 24 or 26**, on a Raspberry Pi or any
-  other machine
-- Raspberry Pi OS or another Linux on each Pi. Tested on a Raspberry Pi 5 with
-  Raspberry Pi OS 12. Without `vcgencmd`, as in a container, the slowing down
-  by heat is not seen; the rest works.
-- For another Pi, SSH switched on there: `sudo raspi-config` → *Interface
-  Options* → *SSH*
-
 ## Settings
 
 Without any, the plugin shows the Pi Homebridge runs on. **+ Add** adds another
 one, read over SSH.
-
-<p align="center">
-  <img src="docs/settings.png" alt="The settings of one Raspberry Pi: name and host, the accessories, the alarm limits, and General with the dashboard" width="600">
-</p>
 
 | For each Pi, in `pis` | Default | |
 | --- | --- | --- |
@@ -158,6 +231,25 @@ key** under *Advanced*.
 **After a refused login** the plugin waits five minutes before it tries again,
 so the Pi does not lock it out. Restart the child bridge to try at once.
 
+## Troubleshooting
+
+**"it refused the login"**: check the username and the password or key. After
+correcting them, restart the child bridge to try at once.
+
+**"its host key is not the one known"**: the Pi was set up anew, or another
+device has its address. If you know why, enter the key from the log as **Host
+key** under *Advanced*.
+
+**"may not be restarted"**: the right is missing, see
+[Restarting a Pi](#restarting-a-pi).
+
+**The fan alarm goes off although the fan turns**: the fan has no speed signal.
+Switch off **The fan stops** under *Advanced*.
+
+**The dashboard does not open**: is **Dashboard** ticked, and the child bridge
+restarted since? The log says `Dashboard on port 8585` when it is up, or why the
+port could not be used.
+
 ## More monitors
 
 - [**Appliance Monitor**](https://github.com/rummeyer/homebridge-appliance-monitor)
@@ -166,6 +258,19 @@ so the Pi does not lock it out. Restart the child bridge to try at once.
   — whether the router, the internet or a phone answers, and how fast
 - [**Synology Monitor**](https://github.com/rummeyer/homebridge-synology-monitor)
   — a Synology NAS: power, temperature, storage health and updates
+
+## Support
+
+Questions and bugs: [GitHub issues](https://github.com/rummeyer/homebridge-raspberry-monitor/issues).
+When something does not work, the log lines of the child bridge help most.
+
+If the plugin is useful to you, you can support its development:
+
+<p>
+  <a href="https://buymeacoffee.com/rummeyer"><img src="https://img.shields.io/badge/Buy%20Me%20a%20Coffee-ffdd00?logo=buymeacoffee&logoColor=000" alt="Buy Me a Coffee"></a>
+</p>
+
+The Homebridge UI shows the same link behind the plugin's **Donate** button.
 
 ## Licence
 
