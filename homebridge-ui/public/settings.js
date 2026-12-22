@@ -17,8 +17,8 @@
   /** As DEFAULTS, DEFAULT_SENSORS and DEFAULT_ALARMS in src/config.ts; a test keeps them the same. */
   const DEFAULTS = { name: 'Raspberry Pi', port: 22, maxTemperature: 80, maxStorage: 90, pollSeconds: 15, dashboardPort: 8585 };
   const MIN_POLL_SECONDS = 5;
-  const README = 'https://www.npmjs.com/package/homebridge-raspberry-monitor#restarting-a-pi';
-  const README_SCRIPTS = 'https://www.npmjs.com/package/homebridge-raspberry-monitor#scripts';
+  const README = 'https://github.com/rummeyer/homebridge-raspberry-monitor#restarting-a-pi';
+  const README_SCRIPTS = 'https://github.com/rummeyer/homebridge-raspberry-monitor#scripts';
   const SENSORS = [
     ['temperature', 'Temperature', 'The CPU temperature'],
     ['alarm', 'Alarm', 'A leak sensor for when something is wrong'],

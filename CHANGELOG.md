@@ -6,6 +6,10 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.2] — 2026-12-22
+
+The first release.
+
 ### Added
 
 - Raspberry Pis as HomeKit accessories, the one Homebridge runs on and others
