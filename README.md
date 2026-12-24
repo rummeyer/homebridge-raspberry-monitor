@@ -249,6 +249,10 @@ port could not be used.
 - [**Synology Monitor**](https://github.com/rummeyer/homebridge-synology-monitor)
   — a Synology NAS: power, temperature, storage health and updates
 
+[**Monitor Dashboard**](https://github.com/rummeyer/monitor-dashboard) puts
+their dashboards and this one on one page, a tab each — one address for
+everything, served by Caddy on the home network.
+
 ## Support
 
 Questions and bugs: [GitHub issues](https://github.com/rummeyer/homebridge-raspberry-monitor/issues).
