@@ -51,3 +51,15 @@ test('whole numbers in their range only', () => {
     assert.equal(wholeIn(value, 1, 10, 7), 7);
   }
 });
+
+test('what is not a list, or not a Pi in it, does no harm', () => {
+  assert.equal(readConfig({ pis: 'x' }).config.pis.length, 1);
+  assert.deepEqual(readConfig({ pis: [null] }).config.pis.map((pi) => pi.name), ['Raspberry Pi']);
+  assert.equal(readConfig({ pollSeconds: 1 }).config.pollSeconds, DEFAULTS.pollSeconds, 'no faster than every 5 s');
+});
+
+test('a config with what earlier versions had is taken, without it', () => {
+  const { config, problems } = readConfig({ dashboardRestart: true, pis: [{ scripts: [{ name: 'Update', command: 'x' }], sensors: { restart: true }, alarms: { script: true } }] });
+  assert.deepEqual(problems, []);
+  assert.deepEqual(config, readConfig({}).config);
+});

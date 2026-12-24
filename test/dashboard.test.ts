@@ -48,3 +48,17 @@ test('it is read only', async () => {
   assert.equal((await ask('/', 'HEAD')).status, 200);
   assert.equal((await ask('/pi/0/restart', 'POST')).status, 405);
 });
+
+test('an error inside is answered as one, and a port that is taken is refused', async () => {
+  const broken = new Dashboard([{ snapshot: () => { throw new Error('secret detail'); } }]);
+  assert.equal(broken.port, undefined, 'not listening yet');
+  await broken.listen(0);
+  try {
+    const response = await fetch(`http://127.0.0.1:${broken.port}/state`);
+    assert.equal(response.status, 500);
+    assert.equal(await response.text(), 'Something went wrong');
+    await assert.rejects(new Dashboard([]).listen(broken.port!), { code: 'EADDRINUSE' });
+  } finally {
+    broken.close();
+  }
+});

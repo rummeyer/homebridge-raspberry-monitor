@@ -216,3 +216,83 @@ test('the fan comes first in a new accessory, and one that has none is not given
   new PiAccessory(api, accessory, start());
   assert.equal(order(accessory).includes('fan'), false);
 });
+
+test('a Pi that has never answered: its sensors are not active, the reason is logged once', async () => {
+  const log = testLog();
+  const monitor = new PiMonitor(config(), log, fakePi(() => Promise.reject(new Error('no route'))));
+  const accessory = platformAccessory();
+  new PiAccessory(api, accessory, monitor);
+  await monitor.poll();
+  await monitor.poll();
+  assert.equal(value(accessory, Service.TemperatureSensor, 'temperature', Characteristic.StatusActive), false);
+  assert.equal(value(accessory, Service.HumiditySensor, 'storage', Characteristic.StatusActive), false);
+  assert.deepEqual(log.lines, ['warn: Raspberry Pi: could not be read: no route']);
+  assert.equal(monitor.snapshot().readings, undefined);
+});
+
+test('a failed service and a storage that can only be read set off the alarm in HomeKit', async () => {
+  for (const wrong of [{ failedServices: ['docker'] }, { readOnly: true }]) {
+    const { accessory, monitor, pi } = setUp();
+    for (const at of [1000, 31_000]) {
+      pi.now = readings({ ...wrong, at });
+      await monitor.poll();
+    }
+    assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 1);
+  }
+});
+
+test('updates: asked once an hour, and what was known stays when asking fails', async () => {
+  const clock = { now: 0, asked: 0, works: true };
+  const pi = fakePi(() => readings(), {
+    updates: async () => {
+      clock.asked += 1;
+      return clock.works ? 3 : Promise.reject(new Error('apt is busy'));
+    },
+  });
+  const accessory = platformAccessory();
+  const monitor = new PiMonitor(config({ sensors: { updates: true } }), testLog(), pi, () => clock.now);
+  new PiAccessory(api, accessory, monitor);
+  const poll = async (now: number) => {
+    clock.now = now;
+    await monitor.poll();
+    await wait(0);
+  };
+  await poll(0);
+  await poll(3_599_000);
+  assert.equal(clock.asked, 1);
+  clock.works = false;
+  await poll(3_600_000);
+  assert.equal(clock.asked, 2);
+  assert.equal(monitor.updates, 3);
+  assert.equal(value(accessory, Service.OccupancySensor, 'updates', Characteristic.OccupancyDetected), 1);
+});
+
+test('no updates: the sensor is there, and not occupied', async () => {
+  const accessory = platformAccessory();
+  const monitor = new PiMonitor(config({ sensors: { updates: true } }), testLog(), fakePi(() => readings(), { updates: async () => 0 }));
+  new PiAccessory(api, accessory, monitor);
+  await monitor.poll();
+  await wait(0);
+  assert.equal(value(accessory, Service.OccupancySensor, 'updates', Characteristic.OccupancyDetected), 0);
+});
+
+test('readings never overlap, come at their interval, and end when stopped', async () => {
+  let reads = 0;
+  let closed = false;
+  const monitor = new PiMonitor(config(), testLog(), fakePi(async () => {
+    reads += 1;
+    await wait(5);
+    return readings();
+  }, { close: () => void (closed = true) }));
+  await Promise.all([monitor.poll(), monitor.poll()]);
+  assert.equal(reads, 1);
+  monitor.start(20);
+  await wait(100);
+  monitor.stop();
+  assert.ok(reads >= 3, String(reads));
+  assert.equal(closed, true);
+  await wait(30);
+  const after = reads;
+  await wait(60);
+  assert.equal(reads, after);
+});

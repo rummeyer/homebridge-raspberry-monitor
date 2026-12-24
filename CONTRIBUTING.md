@@ -5,6 +5,7 @@
 ```bash
 npm install
 npm test          # builds, then runs the suite
+npm run coverage  # what the tests do not reach
 ```
 
 Nothing in the suite needs a Raspberry Pi: the files of a Raspberry Pi 5 are
@@ -12,7 +13,8 @@ in `test/helpers.ts`, with a made-up serial number, and are written to a
 temporary folder the script reads instead of `/proc` and `/sys`. SSH is tested
 against a server in the test's own process, `vcgencmd` is a stand-in,
 the HomeKit side runs against HAP-NodeJS itself, and the dashboard against a
-real HTTP server on a free port.
+real HTTP server on a free port. The settings page and the dashboard's page
+run in jsdom, which knows no layout: look at them in a browser as well.
 
 ## Releasing
 

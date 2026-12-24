@@ -66,12 +66,14 @@ export class SshShell implements Shell {
   }
 
   async run(command: string, timeoutMs = TIMEOUT_MS): Promise<string> {
-    const client = await this.#connect();
+    const connection = this.#connect();
+    const client = await connection;
     return new Promise((resolve, reject) => {
       let output = '';
       const lost = (): void => done(new Error('the connection was lost'));
       // A Pi that hangs keeps the connection open: give it up, the next command makes a new one.
       const timer = setTimeout(() => {
+        this.#forget(connection);
         client.destroy();
         done(new Error(`no answer within ${timeoutMs / 1000} s`));
       }, timeoutMs);
@@ -117,14 +119,25 @@ export class SshShell implements Shell {
       return Promise.reject(this.#refused.error);
     }
     this.#refused = undefined;
-    this.#connection ??= this.#open().catch((error: Error) => {
-      this.#connection = undefined;
-      throw error;
-    });
+    if (!this.#connection) {
+      const connection: Promise<Client> = this.#open(() => this.#forget(connection)).catch((error: Error) => {
+        this.#forget(connection);
+        throw error;
+      });
+      this.#connection = connection;
+    }
     return this.#connection;
   }
 
-  async #open(): Promise<Client> {
+  /** The next command makes a new connection, unless there is one already: an old one may end late. */
+  #forget(connection: Promise<Client>): void {
+    if (this.#connection === connection) {
+      this.#connection = undefined;
+    }
+  }
+
+  /** Logs in; *ended* is called when that connection is over. */
+  async #open(ended: () => void): Promise<Client> {
     const { host, port, username, password, privateKey } = this.#target;
     const options: ConnectConfig = { host, port, username, readyTimeout: TIMEOUT_MS, keepaliveInterval: 15_000 };
     if (privateKey) {
@@ -160,7 +173,7 @@ export class SshShell implements Shell {
         reject(refused ?? error);
       });
       client.once('close', () => {
-        this.#connection = undefined;
+        ended();
         reject(new Error('the connection was closed'));
       });
       try {

@@ -6,6 +6,11 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Over SSH: after a command that got no answer in time, the next one could fail
+  as well, with "Not connected".
+
 ## [0.6.2] — 2026-12-24
 
 ### Fixed

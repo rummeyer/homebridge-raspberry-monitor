@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
-  cpuLoad, firmwareRevision, networkSpeed, readCpuTimes, readFailed, readFan, readMemory, readNumber, readReadOnly, readStorage, readSystem, readTemperature, readThrottled, readTraffic, readWatts,
+  cpuLoad, firmwareRevision, networkSpeed, readClock, readCpuTimes, readFailed, readFan, readMemory, readNumber, readReadOnly, readStorage, readSystem, readTemperature, readThrottled, readTraffic, readUptime, readWatts,
 } from '../src/readings.ts';
 
 test('the throttling bits: what is so now, not what was', () => {
@@ -56,4 +56,26 @@ test('failed services by name, none of them, and no systemd', () => {
 test('the power draw: only a Pi 5 says so', () => {
   assert.equal(readWatts('  A_A current(0)=1.5A\n  B_A current(1)=2A\n  A_V volt(8)=2V\n  B_V volt(9)=0.5V\n  EXT5V_V volt(24)=5.1V\n'), 4);
   assert.equal(readWatts('error=1 error_msg="Command not registered"'), undefined);
+});
+
+test('files that are missing are undefined, never an error', () => {
+  for (const reader of [readClock, readCpuTimes, readFailed, readMemory, readReadOnly, readSystem, readTemperature, readThrottled, readUptime, readWatts] as ((text: string | undefined) => unknown)[]) {
+    assert.deepEqual(reader(undefined) ?? {}, {}, reader.name);
+  }
+  assert.equal(readTraffic(undefined, 1), undefined);
+  assert.equal(readTraffic('1 1', undefined), undefined);
+  assert.equal(readClock('1500000', undefined), undefined);
+});
+
+test('the memory: swap only where there is some', () => {
+  const memory = 'MemTotal: 1000 kB\nMemAvailable: 750 kB\n';
+  assert.deepEqual(readMemory(memory), { memory: 25, memoryBytes: 1_024_000, swapBytes: undefined });
+  assert.equal(readMemory(`${memory}SwapTotal: 0 kB\nSwapFree: 0 kB\n`).swapBytes, undefined);
+  assert.equal(readMemory(`${memory}SwapTotal: 100 kB\n`).swapBytes, 0);
+  assert.equal(readMemory(`${memory}SwapTotal: 100 kB\nSwapFree: 40 kB\n`).swapBytes, 60 * 1024);
+});
+
+test('the versions HomeKit takes', () => {
+  assert.equal(firmwareRevision('Debian 12.5'), '12.5.0');
+  assert.equal(firmwareRevision('Arch Linux'), undefined);
 });

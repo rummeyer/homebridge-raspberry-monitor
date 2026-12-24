@@ -3,24 +3,20 @@
  * Pi 5's files — directly, and over SSH to a server in this process.
  */
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { after, test } from 'node:test';
 
-import ssh2 from 'ssh2';
-
 import { parts, Pi } from '../src/pi.ts';
-import { fingerprint, LocalShell, REFUSED_MS, SshShell } from '../src/shell.ts';
-import type { KnownHost, Shell, SshTarget } from '../src/shell.ts';
+import { LocalShell, REFUSED_MS } from '../src/shell.ts';
+import type { Shell } from '../src/shell.ts';
 import { FILES, piFiles } from './helpers.ts';
+import { closeAll, known, password, shellTo, sshServer } from './ssh.ts';
 
 const folders: string[] = [];
-const closing: (() => void)[] = [];
 after(() => {
-  closing.forEach((close) => close());
+  closeAll();
   folders.forEach((folder) => rmSync(folder, { recursive: true }));
 });
 
@@ -98,6 +94,18 @@ test('a greeting before the first part is left out', () => {
   assert.deepEqual(parts('Welcome!\n\n@@ a\n1\n@@ b\n'), { a: '1\n', b: '' });
 });
 
+test('one shell for both, or another for what takes long: both are closed', () => {
+  const closed: string[] = [];
+  const shell = (name: string): Shell => ({ run: async () => '', close: () => void closed.push(name) });
+  new Pi(shell('quick'), { slow: shell('slow') }).close();
+  assert.deepEqual(closed, ['quick', 'slow']);
+});
+
+test('a command that fails on this machine is an error', async () => {
+  await assert.rejects(new LocalShell().run('exit 3'));
+  await assert.rejects(new LocalShell().run('sleep 5', 100));
+});
+
 test('updates waiting: counted with apt, unknown without', async () => {
   const pi = new Pi(new LocalShell());
   command('apt-get', 'echo "Inst a [1] (2)"; echo "Inst b [1] (2)"; echo "Conf a"');
@@ -109,69 +117,6 @@ test('updates waiting: counted with apt, unknown without', async () => {
 });
 
 // ---- Over SSH ---------------------------------------------------------------
-
-/** The one the server takes. */
-const password = 'hunter2';
-
-interface Server {
-  target: SshTarget;
-  key: string;
-  logins: number;
-  /** Ends the connection instead of answering a command, as a Pi going down does. */
-  drop: boolean;
-}
-
-async function sshServer(): Promise<Server> {
-  const pair = ssh2.utils.generateKeyPairSync('ed25519');
-  const parsed = ssh2.utils.parseKey(pair.public) as { getPublicSSH(): Buffer };
-  const state: Server = {
-    target: { host: '127.0.0.1', port: 0, username: 'pi', password, privateKey: '', hostKey: '' },
-    key: fingerprint(parsed.getPublicSSH()), logins: 0, drop: false,
-  };
-  const server = new ssh2.Server({ hostKeys: [pair.private] }, (client) => {
-    client.on('error', () => undefined);
-    client.on('authentication', (context) => {
-      if (context.method === 'password') {
-        state.logins += 1;
-        if (context.username === 'pi' && context.password === password) {
-          context.accept();
-          return;
-        }
-      }
-      context.reject(['password']);
-    });
-    client.on('session', (accept) => {
-      accept().on('exec', (acceptExec, _reject, info) => {
-        const stream = acceptExec();
-        if (state.drop) {
-          client.end();
-          return;
-        }
-        const child = execFile('sh', ['-c', info.command], (error, stdout) => {
-          stream.write(stdout);
-          stream.exit(error ? 1 : 0);
-          stream.end();
-        });
-        stream.pipe(child.stdin!);
-      });
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  state.target.port = (server.address() as AddressInfo).port;
-  closing.push(() => server.close());
-  return state;
-}
-
-function known(hostKey?: string): KnownHost & { hostKey?: string } {
-  const host = { hostKey, get: () => host.hostKey, set: (key: string) => void (host.hostKey = key) };
-  return host;
-}
-
-function shellTo(target: SshTarget, host = known(), now?: () => number): SshShell {
-  const shell = new SshShell(target, host, now);
-  closing.push(() => shell.close());
-  return shell;
-}
 
 test('over SSH: the same readings, over one connection, and the host key is remembered', async () => {
   const server = await sshServer();
@@ -216,4 +161,35 @@ test('over SSH: a lost connection fails the reading, and the next command connec
 test('over SSH: nobody there, and a key that cannot be read', async () => {
   await assert.rejects(shellTo({ host: '127.0.0.1', port: 1, username: 'pi', password, privateKey: '', hostKey: '' }).run('true'), /ECONNREFUSED/);
   await assert.rejects(shellTo({ host: '127.0.0.1', port: 1, username: 'pi', privateKey: '/nowhere', hostKey: '' }).run('true'), /private key \/nowhere/);
+});
+
+test('over SSH: a private key in place of the password; one that is none is said', async () => {
+  const server = await sshServer();
+  const folder = files({ '/key': server.clientKey, '/wrong': 'not a key' });
+  const target = { ...server.target };
+  delete target.password;
+  assert.equal(await shellTo({ ...target, privateKey: `${folder}/key` }).run('echo in'), 'in\n');
+  await assert.rejects(shellTo({ ...target, privateKey: `${folder}/wrong` }).run('true'), /key/i);
+});
+
+test('over SSH: a command that fails, is not taken, or gets no answer', async () => {
+  const server = await sshServer();
+  const shell = shellTo(server.target);
+  await assert.rejects(shell.run('exit 3'), /the command ended with 1/);
+  server.refuse = true;
+  await assert.rejects(shell.run('true'), /exec/);
+  server.refuse = false;
+  await assert.rejects(shell.run('sleep 2', 200), /no answer within 0.2 s/);
+  assert.equal(await shell.run('echo back'), 'back\n', 'on a new connection');
+  assert.equal(server.logins, 2);
+});
+
+test('over SSH: closed, it ends the connection, and a command after that makes a new one', async () => {
+  const server = await sshServer();
+  const shell = shellTo(server.target);
+  shell.close();
+  await shell.run('true');
+  shell.close();
+  await shell.run('true');
+  assert.equal(server.logins, 2);
 });
