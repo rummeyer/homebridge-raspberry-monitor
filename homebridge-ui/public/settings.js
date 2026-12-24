@@ -45,9 +45,10 @@
   .rm-section > h6 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .65; margin-bottom: .5rem; }
   .rm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem 1rem; }
   .rm-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .75rem 1rem; }
-  .rm-grid .form-check, .rm-checks .form-check { display: flex; align-items: center; gap: .5rem; padding: 0; margin: 0; min-height: 0; }
-  .rm-grid .form-check-input, .rm-checks .form-check-input { flex: none; float: none; width: 1.1rem; height: 1.1rem; margin: 0; }
-  .form-check ~ .rm-help { padding-left: 1.6rem; }
+  /* Not Bootstrap's form-check: Homebridge's styles come after these and would move the box. */
+  .rm-check { display: flex; align-items: center; gap: .5rem; }
+  .rm-check .form-check-input { flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
+  .rm-check ~ .rm-help { padding-left: 1.6rem; }
   .rm-help { font-size: .78rem; line-height: 1.4; opacity: .65; margin-top: .2rem; }
   .rm-error { font-size: .78rem; color: #d64545; margin-top: .2rem; }
   .rm-more input::placeholder, .rm-section input::placeholder { font-style: italic; opacity: .45; }
@@ -178,9 +179,9 @@
     }
 
     function check(id, label, checked, onChange) {
-      return el('div', { class: 'form-check' },
+      return el('div', { class: 'rm-check' },
         el('input', { class: 'form-check-input', type: 'checkbox', id, checked, onchange: (e) => onChange(e.target.checked) }),
-        el('label', { class: 'form-check-label', for: id }, label));
+        el('label', { for: id }, label));
     }
 
     /** A checkbox with a line of help under it, and anything more after that. */

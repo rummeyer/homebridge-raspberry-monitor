@@ -6,6 +6,12 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.2] — 2026-12-24
+
+### Fixed
+
+- Settings: the checkboxes were cut off at the left edge in the Homebridge UI.
+
 ## [0.6.1] — 2026-12-24
 
 ### Changed
