@@ -71,7 +71,7 @@ Each Pi is one accessory. Every part can be switched on or off in the settings.
 | **CPU** | Fan | Its speed is the CPU load, in % |
 | **Memory** | Fan | Its speed is the memory in use, in % |
 | **Storage** | Humidity sensor | Its humidity is how full the SD card or SSD is, in % |
-| **Updates** | Occupancy sensor | Occupied while updates are waiting. Looks every hour and installs nothing. Off until you switch it on. |
+| **Updates** | Occupancy sensor | Occupied while the Pi has system updates to install, as `apt` counts them. Looks every hour and installs nothing. Off until you switch it on. |
 
 HomeKit has no service for a load or a fill level, so a fan and a humidity
 sensor stand in. Tapping a fan changes nothing; it goes back.

@@ -95,7 +95,7 @@
                   "default": true
                 },
                 "updates": {
-                  "title": "Updates — an occupancy sensor, occupied while updates are waiting; looks every hour, installs nothing",
+                  "title": "Updates — an occupancy sensor, occupied while there are system updates to install; looks every hour, installs nothing",
                   "type": "boolean",
                   "default": false
                 }

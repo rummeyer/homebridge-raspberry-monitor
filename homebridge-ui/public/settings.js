@@ -19,12 +19,12 @@
   const MIN_POLL_SECONDS = 5;
   const SENSORS = [
     ['temperature', 'Temperature', 'The CPU temperature'],
-    ['alarm', 'Alarm', 'A leak sensor for when something is wrong'],
+    ['alarm', 'Alarm', 'A leak sensor for trouble'],
     ['fan', 'Fan', 'Its own fan, if it has one'],
-    ['cpu', 'CPU', 'A fan whose speed is the CPU load'],
-    ['memory', 'Memory', 'A fan whose speed is the memory in use'],
+    ['cpu', 'CPU', 'A fan: the CPU load'],
+    ['memory', 'Memory', 'A fan: the memory in use'],
     ['storage', 'Storage', 'A humidity sensor: how full it is'],
-    ['updates', 'Updates', 'A sensor: are updates waiting? Looks hourly, installs nothing', false],
+    ['updates', 'Updates', 'A sensor: new system updates', false],
   ];
   const ALARMS = [
     ['fan', 'The fan stops'],
@@ -44,8 +44,11 @@
   .rm-section { margin-bottom: 1.25rem; }
   .rm-section > h6 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .65; margin-bottom: .5rem; }
   .rm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem 1rem; }
-  .rm-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .35rem 1rem; }
-  .rm-help { font-size: .78rem; opacity: .65; margin-top: .2rem; }
+  .rm-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .75rem 1rem; }
+  .rm-grid .form-check, .rm-checks .form-check { display: flex; align-items: center; gap: .5rem; padding: 0; margin: 0; min-height: 0; }
+  .rm-grid .form-check-input, .rm-checks .form-check-input { flex: none; float: none; width: 1.1rem; height: 1.1rem; margin: 0; }
+  .form-check ~ .rm-help { padding-left: 1.6rem; }
+  .rm-help { font-size: .78rem; line-height: 1.4; opacity: .65; margin-top: .2rem; }
   .rm-error { font-size: .78rem; color: #d64545; margin-top: .2rem; }
   .rm-more input::placeholder, .rm-section input::placeholder { font-style: italic; opacity: .45; }
   details.rm-more > summary { cursor: pointer; font-size: .85rem; opacity: .8; margin-bottom: .75rem; }
@@ -354,7 +357,7 @@
           checkField('rm-dashboard', 'Dashboard', config.dashboard === true, (on) => {
             put(config, 'dashboard', on, false);
             showDashboardLink();
-          }, 'A page with each Pi, without login.', dashboardLink),
+          }, 'A page without login.', dashboardLink),
           field('Dashboard port', number(config.dashboardPort, String(DEFAULTS.dashboardPort), (value) => {
             put(config, 'dashboardPort', wholeOrUndefined(value), DEFAULTS.dashboardPort);
             showDashboardLink();

@@ -18,7 +18,7 @@
     network: 'Network', sent: 'sent', services: 'Services', allRun: 'All are running', failed: 'failed',
     supply: 'Power supply', supplyFine: 'Voltage is stable', weak: 'Low voltage', up: 'up', unknown: '–', noReadings: 'No readings yet', lastKnown: 'Last known', offline: 'Does not answer', noPis: 'No Raspberry Pi set up yet.',
     updated: 'Updated', unreachable: 'The plugin cannot be reached.', days: 'd', hours: 'h', minutes: 'min',
-    updates: 'Updates', upToDate: 'Up to date', waiting: 'Waiting',
+    updates: 'Updates', upToDate: 'Up to date', waiting: 'To install',
   };
 
   const ICONS = {
