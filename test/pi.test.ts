@@ -38,6 +38,8 @@ get_throttled) echo throttled=0xe0006 ;;
 pmic_read_adc) echo "   VDD_CORE_A current(7)=2.00000000A"; echo "   VDD_CORE_V volt(15)=0.90000000V"; echo "     EXT5V_V volt(24)=5.14292000V" ;;
 esac`);
 command('systemctl', 'echo "broken.service loaded failed failed Something broken"');
+// Not every system's stat knows a file system's size the way Linux's does: macOS's does not.
+command('stat', '[ "$1 $2" = "-f -c" ] && echo "4096 1000 400 300"');
 process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
 
 const HEALTHY = {
@@ -55,6 +57,7 @@ const HEALTHY = {
   clock: { now: 1500, max: 2400 },
   watts: 1.8,
   network: { down: 8_000_000, up: 800_000 },
+  storage: { usedBytes: 600 * 4096, totalBytes: 1000 * 4096, usedPercent: 67 },
   readOnly: false,
   failedServices: ['broken'],
   at: 42,
@@ -69,9 +72,7 @@ async function readsAll(shell: Shell): Promise<void> {
     '/proc/stat': 'cpu  17862 0 3836 208967 27511 0 140 0 0 0\n', '/proc/uptime': '7355.12 1\n',
     '/sys/class/net/eth0/statistics/rx_bytes': '11000000\n', '/sys/class/net/eth0/statistics/tx_bytes': '1500000\n',
   }, root);
-  const { storage, ...read } = await pi.read();
-  assert.deepEqual(read, HEALTHY);
-  assert.ok(storage && storage.usedPercent >= 0 && storage.usedPercent <= 100 && storage.totalBytes > 0);
+  assert.deepEqual(await pi.read(), HEALTHY);
 }
 
 test('a Raspberry Pi 5, read on this machine', () => readsAll(new LocalShell()));
