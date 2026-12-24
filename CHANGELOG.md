@@ -6,6 +6,8 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-24
+
 ### Added
 
 - Two alarms: when the storage can only be read, as when an SD card or SSD
