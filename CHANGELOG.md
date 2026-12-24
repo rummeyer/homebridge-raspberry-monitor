@@ -6,6 +6,8 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.1] — 2026-12-24
+
 ### Changed
 
 - Settings: the accessories line up, with shorter descriptions, and it is clear
