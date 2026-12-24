@@ -6,15 +6,18 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added
-
-- A checkbox before each script turns it off for a while, without deleting it.
-
 ### Changed
 
 - Fan Speed is the accessory's first and main part, or CPU on a Pi without a
   fan, rather than the temperature. For the new order the Home app sees each Pi
   as a new accessory: its room, names and automations have to be set once more.
+
+### Removed
+
+- Scripts as switches, the Restart switch and the buttons on the dashboard. The
+  plugin only reads now, and needs no administrator rights: remove any you gave
+  it for these, in `/etc/sudoers.d/homebridge-restart` and
+  `homebridge-pi-update`. The sensor for waiting updates stays.
 
 ## [0.4.2] — 2026-12-22
 

@@ -84,20 +84,3 @@ test('another Pi that is silent, for 3 minutes; what was about to be an alarm is
   off.silent(900_000);
   assert.deepEqual(off.problems, []);
 });
-
-test('a failed script: until it is run again, or for an hour', () => {
-  const tracker = new AlarmTracker(config());
-  tracker.script('Update', 'no network', 0);
-  assert.deepEqual(tracker.problems, ['Update failed: no network']);
-  tracker.script('Update', undefined, 1000);
-  assert.deepEqual(tracker.problems, []);
-  tracker.script('Update', 'no network', 2000);
-  tracker.update(readings({ at: 3_600_000 }));
-  assert.equal(tracker.has('script'), true);
-  tracker.update(readings({ at: 3_602_000 }));
-  assert.deepEqual(tracker.problems, []);
-
-  const off = new AlarmTracker(config({ alarms: { script: false } }));
-  off.script('Update', 'no network', 0);
-  assert.deepEqual(off.problems, []);
-});

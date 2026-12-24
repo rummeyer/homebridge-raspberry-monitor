@@ -1,20 +1,12 @@
 /**
  * A page for a browser on the home network with what each Pi reads. Served by
- * the plugin itself, without the Homebridge login.
- *
- * The buttons for Restart and the scripts, if switched on, are the only thing that changes
- * anything. They answer only POSTs from a private, link-local or loopback
- * address, sent to the address or a home network name of this machine, so
- * not to a web page's own name pointed here by DNS rebinding. They also want
- * JSON: a form on another website can only send that after a CORS preflight,
- * which this server never answers.
+ * the plugin itself, without the Homebridge login. It changes nothing.
  */
 import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 
 import type { PiMonitor, PiSnapshot } from './monitor.ts';
-import { isLocalAddress, isLocalHost } from './network.ts';
 
 const read = (path: string): Buffer => readFileSync(new URL(`../${path}`, import.meta.url));
 
@@ -39,23 +31,23 @@ const HEADERS = {
 /** What the page is sent. */
 export interface DashboardState {
   version: string;
-  /** Whether there are buttons, for Restart and the scripts. */
-  restart: boolean;
   pis: PiSnapshot[];
 }
 
-type Shown = Pick<PiMonitor, 'config' | 'snapshot' | 'restart' | 'runScript'>;
+type Shown = Pick<PiMonitor, 'snapshot'>;
 
 export class Dashboard {
   readonly #monitors: Shown[];
-  readonly #restart: boolean;
   readonly #server: Server;
 
-  constructor(monitors: Shown[], restart = false) {
+  constructor(monitors: Shown[]) {
     this.#monitors = monitors;
-    this.#restart = restart;
     this.#server = createServer((request, response) => {
-      this.#handle(request, response).catch(() => send(response, 500, 'text/plain; charset=utf-8', 'Something went wrong'));
+      try {
+        this.#handle(request, response);
+      } catch {
+        send(response, 500, 'text/plain; charset=utf-8', 'Something went wrong');
+      }
     });
   }
 
@@ -81,16 +73,11 @@ export class Dashboard {
   }
 
   state(): DashboardState {
-    return { version: VERSION, restart: this.#restart, pis: this.#monitors.map((monitor) => monitor.snapshot()) };
+    return { version: VERSION, pis: this.#monitors.map((monitor) => monitor.snapshot()) };
   }
 
-  async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+  #handle(request: IncomingMessage, response: ServerResponse): void {
     const { pathname } = new URL(request.url ?? '/', 'http://dashboard');
-    const target = request.method === 'POST' && /^\/pi\/(\d+)\/(?:restart|script\/(\d+))$/.exec(pathname);
-    if (target) {
-      await this.#act(request, response, this.#monitors[Number(target[1])], target[2] === undefined ? undefined : Number(target[2]));
-      return;
-    }
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       send(response, 405, 'text/plain; charset=utf-8', 'Not allowed', { Allow: 'GET, HEAD' });
       return;
@@ -105,36 +92,6 @@ export class Dashboard {
     }
   }
 
-  /** `POST /pi/<index>/restart` or `/pi/<index>/script/<index>` with a JSON body, from the home network and to it. */
-  async #act(request: IncomingMessage, response: ServerResponse, monitor: Shown | undefined, index: number | undefined): Promise<void> {
-    request.resume();
-    const script = index === undefined ? undefined : monitor?.config.scripts[index];
-    if (!monitor || (index !== undefined && !script)) {
-      json(response, 404, { error: 'No such Pi or script' });
-    } else if (!this.#restart) {
-      json(response, 403, { error: 'The buttons are switched off in the settings' });
-    } else if (!isLocalAddress(request.socket.remoteAddress) || !isLocalHost(request.headers.host)) {
-      json(response, 403, { error: 'Only from the home network' });
-    } else if (!/^application\/json\b/i.test(request.headers['content-type'] ?? '')) {
-      json(response, 415, { error: 'Send JSON' });
-    } else {
-      try {
-        if (script) {
-          // How it went shows in the state.
-          void monitor.runScript(script);
-        } else {
-          await monitor.restart();
-        }
-        json(response, 200, { ok: true });
-      } catch (error) {
-        json(response, 502, { error: (error as Error).message });
-      }
-    }
-  }
-}
-
-function json(response: ServerResponse, status: number, body: unknown): void {
-  send(response, status, 'application/json; charset=utf-8', JSON.stringify(body));
 }
 
 function send(response: ServerResponse, status: number, type: string, body: string | Buffer, extra: Record<string, string> = {}): void {

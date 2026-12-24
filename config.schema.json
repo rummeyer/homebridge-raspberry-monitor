@@ -94,11 +94,6 @@
                   "type": "boolean",
                   "default": true
                 },
-                "restart": {
-                  "title": "Restart — a switch that restarts the Pi; see the README",
-                  "type": "boolean",
-                  "default": false
-                },
                 "updates": {
                   "title": "Updates — an occupancy sensor, occupied while updates are waiting; looks every hour, installs nothing",
                   "type": "boolean",
@@ -134,11 +129,6 @@
                   "title": "Another Pi does not answer",
                   "type": "boolean",
                   "default": true
-                },
-                "script": {
-                  "title": "A script fails",
-                  "type": "boolean",
-                  "default": true
                 }
               }
             },
@@ -153,35 +143,6 @@
               "type": "integer",
               "placeholder": "90",
               "description": "90 if empty."
-            },
-            "scripts": {
-              "title": "Scripts",
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "enabled": {
-                    "title": "On",
-                    "type": "boolean",
-                    "default": true
-                  },
-                  "name": {
-                    "title": "Name",
-                    "type": "string",
-                    "placeholder": "Update"
-                  },
-                  "command": {
-                    "title": "Command",
-                    "type": "string",
-                    "placeholder": "systemctl start pi-update.service"
-                  },
-                  "sudo": {
-                    "title": "Run with sudo; see the README",
-                    "type": "boolean",
-                    "default": false
-                  }
-                }
-              }
             }
           }
         }
@@ -203,12 +164,6 @@
         "type": "integer",
         "placeholder": "8585",
         "description": "The port of the dashboard; 8585 if empty."
-      },
-      "dashboardRestart": {
-        "title": "Buttons on the dashboard",
-        "type": "boolean",
-        "default": false,
-        "description": "Restart and the scripts, only for devices on the home network. The Homebridge machine has to allow it first, see the README."
       }
     }
   },
@@ -259,7 +214,6 @@
             "pis[].sensors.cpu",
             "pis[].sensors.memory",
             "pis[].sensors.storage",
-            "pis[].sensors.restart",
             "pis[].sensors.updates"
           ]
         },
@@ -273,7 +227,6 @@
             "pis[].alarms.power",
             "pis[].alarms.storage",
             "pis[].alarms.offline",
-            "pis[].alarms.script",
             {
               "type": "flex",
               "flex-flow": "row wrap",
@@ -282,18 +235,6 @@
                 "pis[].maxStorage"
               ]
             }
-          ]
-        },
-        {
-          "key": "pis[].scripts",
-          "type": "array",
-          "title": "Scripts",
-          "buttonText": "Add a script",
-          "items": [
-            "pis[].scripts[].enabled",
-            "pis[].scripts[].name",
-            "pis[].scripts[].command",
-            "pis[].scripts[].sudo"
           ]
         }
       ]
@@ -320,8 +261,7 @@
               "flex": "1 1 50%"
             }
           ]
-        },
-        "dashboardRestart"
+        }
       ]
     }
   ]

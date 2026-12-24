@@ -1,8 +1,7 @@
 /**
  * The dashboard's script: asks the plugin what each Pi reads every few
  * seconds and draws a section per Pi with a tile per thing
- * — alarm, temperature, fan, CPU, memory, storage, power supply and updates —
- * and the buttons for the scripts and Restart, if switched on.
+ * — alarm, temperature, fan, CPU, memory, storage, power supply and updates.
  *
  * Everything the plugin sends is put in as text, never as HTML.
  */
@@ -10,8 +9,6 @@
   'use strict';
 
   const POLL_MS = 5000;
-  /** How long the pressed button waits for the second press that confirms it. */
-  const ARM_MS = 4000;
 
   const T = {
     home: 'Home', alarm: 'Alarm', fine: 'All is well', trouble: 'Needs attention', temperature: 'Temperature', normal: 'Normal', hot: 'Too hot',
@@ -19,7 +16,7 @@
     cpu: 'CPU', load: 'Load', memory: 'Memory', inUse: 'In use', of: 'of', storage: 'Storage', used: 'used', full: 'Nearly full',
     supply: 'Power supply', supplyFine: 'Voltage is stable', weak: 'Low voltage', up: 'up', unknown: '–', noReadings: 'No readings yet', lastKnown: 'Last known', offline: 'Does not answer', noPis: 'No Raspberry Pi set up yet.',
     updated: 'Updated', unreachable: 'The plugin cannot be reached.', days: 'd', hours: 'h', minutes: 'min',
-    restart: 'Restart', confirm: 'Really?', running: 'running …', updates: 'Updates', upToDate: 'Up to date', waiting: 'Waiting', restarting: 'Restarting. It is back in a minute or two.',
+    updates: 'Updates', upToDate: 'Up to date', waiting: 'Waiting',
   };
 
   const ICONS = {
@@ -35,10 +32,6 @@
 
   const root = document.getElementById('pis');
   let last = null;
-  /** The button pressed once, by what it posts to, and until when a second press does it. */
-  let armed = { path: '', until: 0 };
-  /** What the last press of each Pi's button answered: index → { text, error }. */
-  const messages = new Map();
 
   function el(tag, className, text) {
     const node = document.createElement(tag);
@@ -93,57 +86,7 @@
     });
   }
 
-  const isArmed = (path) => armed.path === path && Date.now() < armed.until;
-
-  /** First press arms the button; a second within a few seconds posts to *path* and, if that went well, does *done*. */
-  async function press(index, path, done) {
-    messages.delete(index);
-    if (!isArmed(path)) {
-      armed = { path, until: Date.now() + ARM_MS };
-      draw();
-      setTimeout(draw, ARM_MS + 50);
-      return;
-    }
-    armed = { path: '', until: 0 };
-    try {
-      const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
-      const answer = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(answer.error || `HTTP ${response.status}`);
-      }
-      done();
-    } catch (error) {
-      messages.set(index, { text: error.message, error: true });
-    }
-    draw();
-  }
-
-  function actionButton(index, path, label, disabled, done) {
-    const ready = isArmed(path);
-    const button = el('button', ready ? 'armed' : '', ready ? `${label}: ${T.confirm}` : label);
-    button.type = 'button';
-    button.disabled = disabled;
-    button.addEventListener('click', () => press(index, path, done));
-    return button;
-  }
-
-  function actions(pi, index) {
-    const off = pi.restarting || !pi.online;
-    const row = el('div', 'actions');
-    pi.scripts.forEach((script, number) => {
-      const label = script.running ? `${script.name} ${T.running}` : script.name;
-      row.append(actionButton(index, `pi/${index}/script/${number}`, label, off || script.running, () => {
-        last.pis[index].scripts[number].running = true;
-      }));
-    });
-    row.append(actionButton(index, `pi/${index}/restart`, T.restart, off || pi.scripts.some((script) => script.running), () => {
-      last.pis[index].restarting = true;
-    }));
-    const message = pi.restarting ? { text: T.restarting } : messages.get(index);
-    return [row, el('div', `message${message && message.error ? ' error' : ''}`, message ? message.text : '')];
-  }
-
-  function section(pi, index) {
+  function section(pi) {
     const box = el('section');
     const r = pi.readings;
     const wrong = new Set(pi.reasons);
@@ -196,9 +139,6 @@
       }
       box.append(list);
     }
-    if (last.restart) {
-      box.append(...actions(pi, index));
-    }
     return box;
   }
 
@@ -207,7 +147,7 @@
       return;
     }
     document.getElementById('version').textContent = last.version ? `Version ${last.version}` : '';
-    root.replaceChildren(...(last.pis.length ? last.pis.map(section) : [el('p', 'muted', T.noPis)]));
+    root.replaceChildren(...(last.pis.length ? last.pis.map((pi) => section(pi)) : [el('p', 'muted', T.noPis)]));
   }
 
   async function refresh() {

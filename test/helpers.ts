@@ -40,11 +40,9 @@ export function piFiles(files: Record<string, string> = FILES, root = mkdtempSyn
 
 export const config = (raw: Record<string, unknown> = {}): PiConfig => readPi(raw).pi;
 
-/** A Pi that reads what *read* says and restarts as *restart* does. */
-export const fakePi = (read: () => Readings | Promise<Readings>, restart: () => void | Promise<void> = () => undefined, more: Partial<PiSource> = {}): PiSource => ({
+/** A Pi that reads what *read* says. */
+export const fakePi = (read: () => Readings | Promise<Readings>, more: Partial<PiSource> = {}): PiSource => ({
   read: async () => read(),
-  restart: async () => restart(),
-  run: async () => undefined,
   updates: async () => undefined,
   close: () => undefined,
   ...more,

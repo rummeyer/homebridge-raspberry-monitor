@@ -109,33 +109,6 @@ test('a machine without a temperature says so, and the sensor is not active', as
   assert.match(log.lines[0]!, /^warn: Raspberry Pi: no CPU temperature/);
 });
 
-test('the Restart switch is there only if switched on, restarts, and turns itself off', async () => {
-  assert.equal(setUp().accessory.getServiceById(Service.Switch, 'restart'), undefined);
-  let restarts = 0;
-  const log = testLog();
-  const monitor = new PiMonitor(config({ sensors: { restart: true } }), log, fakePi(() => readings(), () => void restarts++));
-  const accessory = platformAccessory();
-  new PiAccessory(api, accessory, monitor);
-  const on = accessory.getServiceById(Service.Switch, 'restart')!.getCharacteristic(Characteristic.On);
-  await on.handleSetRequest(false);
-  assert.equal(restarts, 0);
-  await on.handleSetRequest(true);
-  assert.equal(restarts, 1);
-  assert.equal(monitor.snapshot().restarting, true);
-  await wait(1100);
-  assert.equal(on.value, false);
-});
-
-test('a Restart that is not allowed fails in HomeKit and says why in the log', async () => {
-  const log = testLog();
-  const monitor = new PiMonitor(config({ sensors: { restart: true } }), log, fakePi(() => readings(), () => Promise.reject(new Error('not allowed'))));
-  const accessory = platformAccessory();
-  new PiAccessory(api, accessory, monitor);
-  await assert.rejects(accessory.getServiceById(Service.Switch, 'restart')!.getCharacteristic(Characteristic.On).handleSetRequest(true));
-  assert.deepEqual(log.lines, ['error: Raspberry Pi: not allowed']);
-  assert.equal(monitor.restarting, false);
-});
-
 test('while a Pi does not answer: the sensors are not active and keep their values, the loads stop, and after a while the alarm goes off', async () => {
   const clock = { now: 0, up: true };
   const log = testLog();
@@ -161,19 +134,6 @@ test('while a Pi does not answer: the sensors are not active and keep their valu
   assert.deepEqual(log.lines.slice(1), [
     'warn: Raspberry Pi: could not be read: no route', 'warn: Raspberry Pi: alarm: It does not answer', 'info: Raspberry Pi: answers again', 'info: Raspberry Pi: alarm over',
   ]);
-});
-
-test('a restart is over once the Pi has been up for less long than that', async () => {
-  const clock = { now: 0, uptime: 9000 };
-  const monitor = new PiMonitor(config(), testLog(), fakePi(() => readings({ uptimeSeconds: clock.uptime })), () => clock.now);
-  await monitor.poll();
-  await monitor.restart();
-  clock.now = 10_000;
-  await monitor.poll();
-  assert.equal(monitor.restarting, true, 'still going down');
-  Object.assign(clock, { now: 60_000, uptime: 20 });
-  await monitor.poll();
-  assert.equal(monitor.restarting, false);
 });
 
 test('a name the Home app gives by type is put back, at once and at the next start; one the user gives stays', async (t) => {
@@ -205,52 +165,28 @@ test('only names by type are generic', () => {
   }
 });
 
-test('a script: its switch is on while it runs, a failure sets off the alarm, one taken out of the settings goes', async () => {
+test('waiting updates occupy their sensor, and switched off it goes', async () => {
   const accessory = platformAccessory();
-  const log = testLog();
-  let end = (_error?: Error): void => undefined;
-  const runs: string[] = [];
-  const pi = fakePi(() => readings(), undefined, {
-    run: ({ command }) => new Promise((resolve, reject) => {
-      runs.push(command);
-      end = (error) => (error ? reject(error) : resolve());
-    }),
-    updates: async () => 3,
-  });
-  const scripts = [{ name: 'Update', command: 'up' }, { name: 'Tidy', command: 'tidy' }];
-  const monitor = new PiMonitor(config({ scripts, sensors: { updates: true } }), log, pi);
+  const pi = fakePi(() => readings(), { updates: async () => 3 });
+  const monitor = new PiMonitor(config({ sensors: { updates: true } }), testLog(), pi);
   new PiAccessory(api, accessory, monitor);
   await monitor.poll();
   await new Promise(setImmediate);
   assert.equal(value(accessory, Service.OccupancySensor, 'updates', Characteristic.OccupancyDetected), 1);
-
-  const on = accessory.getServiceById(Service.Switch, 'script:Update')!.getCharacteristic(Characteristic.On);
-  await on.handleSetRequest(true);
-  await on.handleSetRequest(true);
-  assert.deepEqual(runs, ['up'], 'once at a time');
-  await monitor.poll();
-  assert.equal(on.value, true);
-  end(new Error('No space left'));
-  await new Promise(setImmediate);
-  assert.equal(on.value, false);
-  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 1);
-  await on.handleSetRequest(true);
-  assert.equal(value(accessory, Service.LeakSensor, 'alarm', Characteristic.LeakDetected), 0);
-  end();
-  await new Promise(setImmediate);
-  assert.deepEqual(log.lines.slice(1), [
-    'info: Raspberry Pi: Update started', 'error: Raspberry Pi: Update failed: No space left', 'warn: Raspberry Pi: alarm: Update failed: No space left',
-    'info: Raspberry Pi: Update started', 'info: Raspberry Pi: alarm over', 'info: Raspberry Pi: Update done',
-  ]);
-
-  new PiAccessory(api, accessory, new PiMonitor(config({ scripts: scripts.slice(1) }), testLog(), pi));
-  assert.equal(accessory.getServiceById(Service.Switch, 'script:Update'), undefined);
-  assert.ok(accessory.getServiceById(Service.Switch, 'script:Tidy'));
+  new PiAccessory(api, accessory, new PiMonitor(config(), testLog(), pi));
   assert.equal(accessory.getServiceById(Service.OccupancySensor, 'updates'), undefined);
 });
 
+test('the switches of earlier versions, for Restart and scripts, go', () => {
+  const accessory = platformAccessory();
+  accessory.addService(Service.Switch, 'Restart', 'restart');
+  accessory.addService(Service.Switch, 'Update', 'script:Update');
+  setUp({ sensors: { restart: true }, scripts: [{ name: 'Update', command: 'x' }] }, accessory);
+  assert.equal(accessory.services.some((service) => service.UUID === Service.Switch.UUID), false);
+});
+
 test('nobody asks for updates unless the sensor is on', async () => {
-  const monitor = new PiMonitor(config(), testLog(), fakePi(() => readings(), undefined, { updates: async () => assert.fail('asked') }));
+  const monitor = new PiMonitor(config(), testLog(), fakePi(() => readings(), { updates: async () => assert.fail('asked') }));
   await monitor.poll();
   assert.equal(monitor.updates, undefined);
 });
@@ -259,7 +195,7 @@ test('the main part is the fan, without one the CPU load, and only ever one', as
   const main = (accessory: ReturnType<typeof platformAccessory>) => accessory.services.filter((service) => service.isPrimaryService).map((service) => service.subtype);
   const pi = { now: readings({ fan: undefined }) };
   const accessory = platformAccessory();
-  const monitor = new PiMonitor(config({ sensors: { restart: true } }), testLog(), fakePi(() => pi.now));
+  const monitor = new PiMonitor(config(), testLog(), fakePi(() => pi.now));
   new PiAccessory(api, accessory, monitor);
   await monitor.poll();
   assert.deepEqual(main(accessory), ['cpu']);

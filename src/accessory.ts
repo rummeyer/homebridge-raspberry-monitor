@@ -8,8 +8,6 @@
  * - CPU and Memory: fans whose speed is the load, in %
  * - Storage: a humidity sensor whose humidity is how full it is
  * - Updates: an occupancy sensor, occupied while updates are waiting
- * - a switch per script, on while it runs
- * - Restart: a switch that restarts the Pi and turns itself off again
  *
  * While a Pi does not answer its sensors say they are not active, and keep
  * their last values.
@@ -19,7 +17,7 @@ import type { API, Characteristic as CharacteristicType, PlatformAccessory, Serv
 import type { PiMonitor } from './monitor.ts';
 import { firmwareRevision } from './readings.ts';
 
-/** How long a fan someone tapped, or the Restart switch, takes to go back. */
+/** How long a fan someone tapped takes to go back. */
 const BOUNCE_MS = 1000;
 
 type FanKey = 'fan' | 'cpu' | 'memory';
@@ -29,7 +27,7 @@ type FanKey = 'fan' | 'cpu' | 'memory';
  * a Pi is added it may write these over the plugin's names, a number behind
  * all but the first; nobody means them.
  */
-const GENERIC = /^(temperature sensor|temperatursensor|leak sensor|lecksensor|humidity sensor|feuchtigkeitssensor|fan|ventilator|occupancy sensor|belegungssensor|anwesenheitssensor|präsenzsensor|switch|schalter)( \d+)?$/i;
+const GENERIC = /^(temperature sensor|temperatursensor|leak sensor|lecksensor|humidity sensor|feuchtigkeitssensor|fan|ventilator|occupancy sensor|belegungssensor|anwesenheitssensor|präsenzsensor)( \d+)?$/i;
 
 export const isGenericName = (name: unknown): boolean => typeof name === 'string' && GENERIC.test(name.trim());
 
@@ -66,54 +64,19 @@ export class PiAccessory {
     this.#service(Service.TemperatureSensor, 'temperature', 'Temperature', sensors.temperature);
     this.#service(Service.LeakSensor, 'alarm', 'Alarm', sensors.alarm);
     this.#service(Service.HumiditySensor, 'storage', 'Storage', sensors.storage);
-    const restart = this.#service(Service.Switch, 'restart', 'Restart', sensors.restart);
-    restart?.updateCharacteristic(Characteristic.On, false);
-    restart?.getCharacteristic(Characteristic.On).onSet(async (value) => {
-      if (!value) {
-        return;
-      }
-      this.#bounce(restart, Characteristic.On, () => false);
-      try {
-        await this.#monitor.restart();
-      } catch {
-        throw new this.#api.hap.HapStatusError(this.#api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
-      }
-    });
-    this.#setUpScripts();
+    // Before 0.5.0 there were switches, for Restart and scripts.
+    for (const service of this.#accessory.services.filter(({ UUID }) => UUID === Service.Switch.UUID)) {
+      this.#accessory.removeService(service);
+    }
     if (!sensors.updates) {
       this.#service(Service.OccupancySensor, 'updates', 'Updates', false);
     }
     this.#choosePrimary();
   }
 
-  /** A switch per script in the settings, on while it runs; those no longer there go. */
-  #setUpScripts(): void {
-    const { Service, Characteristic } = this.#api.hap;
-    const { scripts } = this.#monitor.config;
-    for (const service of [...this.#accessory.services]) {
-      if (service.subtype?.startsWith('script:') && !scripts.some(({ name }) => service.subtype === `script:${name}`)) {
-        this.#accessory.removeService(service);
-      }
-    }
-    for (const script of scripts) {
-      const running = (): boolean => this.#monitor.isRunning(script);
-      const service = this.#service(Service.Switch, `script:${script.name}`, script.name, true)!;
-      service.updateCharacteristic(Characteristic.On, running());
-      service.getCharacteristic(Characteristic.On).onSet((value) => {
-        if (value) {
-          // Not waited for: HomeKit wants an answer now, and a script may take an hour.
-          void this.#monitor.runScript(script);
-        } else {
-          // It cannot be stopped halfway.
-          this.#bounce(service, Characteristic.On, running);
-        }
-      });
-    }
-  }
-
   /**
    * The part the Home app shows the Pi as while it is one tile: its fan, or
-   * else a load. Never a switch, which a stray tap on the tile could press.
+   * else a load.
    */
   #choosePrimary(): void {
     const { Service } = this.#api.hap;
@@ -136,9 +99,6 @@ export class PiAccessory {
       Characteristic.LeakDetected,
       problems.length ? Characteristic.LeakDetected.LEAK_DETECTED : Characteristic.LeakDetected.LEAK_NOT_DETECTED,
     );
-    for (const script of config.scripts) {
-      this.#find(Service.Switch, `script:${script.name}`)?.updateCharacteristic(Characteristic.On, this.#monitor.isRunning(script));
-    }
     // Only a Pi with apt has this one.
     if (config.sensors.updates && this.#monitor.updates !== undefined) {
       const { OCCUPANCY_DETECTED, OCCUPANCY_NOT_DETECTED } = Characteristic.OccupancyDetected;

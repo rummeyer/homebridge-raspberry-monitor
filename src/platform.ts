@@ -9,7 +9,7 @@ import { placeOf, readConfig } from './config.ts';
 import type { PiConfig, PluginConfig } from './config.ts';
 import { Dashboard } from './dashboard.ts';
 import { PiMonitor } from './monitor.ts';
-import { NOT_ALLOWED, Pi } from './pi.ts';
+import { Pi } from './pi.ts';
 import { PLATFORM_NAME, PLUGIN_NAME } from './settings.ts';
 import { LocalShell, SshShell } from './shell.ts';
 
@@ -56,8 +56,7 @@ export class RaspberryMonitorPlatform implements DynamicPlatformPlugin {
       keep.add(uuid);
       const cached = this.#cached.get(uuid);
       const accessory = cached ?? new this.#api.platformAccessory(config.name, uuid);
-      const pi = this.#pi(config, accessory);
-      const monitor = new PiMonitor(config, this.#log, pi);
+      const monitor = new PiMonitor(config, this.#log, this.#pi(config, accessory));
       this.#monitors.push(monitor);
       new PiAccessory(this.#api, accessory, monitor);
       // With its parts already there, in their order.
@@ -65,10 +64,6 @@ export class RaspberryMonitorPlatform implements DynamicPlatformPlugin {
         this.#api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
       }
       monitor.start(this.#config.pollSeconds * 1000);
-      // Another Pi may be off now; it says so when the button is pressed.
-      if (!config.host && (config.sensors.restart || (this.#config.dashboard && this.#config.dashboardRestart)) && !(await pi.mayRestart())) {
-        this.#log.warn(`${config.name}: ${NOT_ALLOWED}`);
-      }
     }
     const gone = [...this.#cached.values()].filter((accessory) => !keep.has(accessory.UUID));
     if (gone.length) {
@@ -78,7 +73,7 @@ export class RaspberryMonitorPlatform implements DynamicPlatformPlugin {
       this.#log.warn('No Raspberry Pi set up yet: add one in the settings');
     }
     if (this.#config.dashboard) {
-      const dashboard = new Dashboard(this.#monitors, this.#config.dashboardRestart);
+      const dashboard = new Dashboard(this.#monitors);
       try {
         await dashboard.listen(this.#config.dashboardPort);
         this.#dashboard = dashboard;
@@ -103,6 +98,6 @@ export class RaspberryMonitorPlatform implements DynamicPlatformPlugin {
         }
       },
     };
-    return new Pi(new SshShell(config, known), { ...config, slow: new SshShell(config, known) });
+    return new Pi(new SshShell(config, known), { slow: new SshShell(config, known) });
   }
 }

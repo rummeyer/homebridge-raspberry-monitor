@@ -1,6 +1,6 @@
 /**
  * Runs a command on a Raspberry Pi: on this machine, or on another over SSH.
- * Everything the plugin reads and does goes through one of the two, so a Pi
+ * Everything the plugin reads goes through one of the two, so a Pi
  * needs nothing installed.
  */
 import { execFile } from 'node:child_process';
@@ -11,8 +11,8 @@ import { Client } from 'ssh2';
 import type { ConnectConfig } from 'ssh2';
 
 export interface Shell {
-  /** What *command*, for `sh`, writes; fails if it ends with an error, or takes longer than *timeoutMs*. *input* goes to its stdin. */
-  run(command: string, input?: string, timeoutMs?: number): Promise<string>;
+  /** What *command*, for `sh`, writes; fails if it ends with an error, or takes longer than *timeoutMs*. */
+  run(command: string, timeoutMs?: number): Promise<string>;
   close(): void;
 }
 
@@ -20,15 +20,10 @@ export const TIMEOUT_MS = 10_000;
 /** How long to leave a Pi alone that refused the login: asked every few seconds, it may lock the address out. */
 export const REFUSED_MS = 5 * 60_000;
 
-/** The connection ended while a command ran, as it does when that command restarts the Pi. */
-export class ConnectionLost extends Error {}
-
 export class LocalShell implements Shell {
-  run(command: string, input = '', timeoutMs = TIMEOUT_MS): Promise<string> {
+  run(command: string, timeoutMs = TIMEOUT_MS): Promise<string> {
     return new Promise((resolve, reject) => {
-      const child = execFile('sh', ['-c', command], { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
-      child.stdin?.on('error', () => undefined);
-      child.stdin?.end(input);
+      execFile('sh', ['-c', command], { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
     });
   }
 
@@ -70,11 +65,11 @@ export class SshShell implements Shell {
     this.#now = now;
   }
 
-  async run(command: string, input = '', timeoutMs = TIMEOUT_MS): Promise<string> {
+  async run(command: string, timeoutMs = TIMEOUT_MS): Promise<string> {
     const client = await this.#connect();
     return new Promise((resolve, reject) => {
       let output = '';
-      const lost = (): void => done(new ConnectionLost('the connection was lost'));
+      const lost = (): void => done(new Error('the connection was lost'));
       // A Pi that hangs keeps the connection open: give it up, the next command makes a new one.
       const timer = setTimeout(() => {
         client.destroy();
@@ -107,7 +102,7 @@ export class SshShell implements Shell {
             lost();
           }
         });
-        stream.end(input);
+        stream.end();
       });
     });
   }

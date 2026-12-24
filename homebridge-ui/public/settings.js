@@ -17,8 +17,6 @@
   /** As DEFAULTS, DEFAULT_SENSORS and DEFAULT_ALARMS in src/config.ts; a test keeps them the same. */
   const DEFAULTS = { name: 'Raspberry Pi', port: 22, maxTemperature: 80, maxStorage: 90, pollSeconds: 15, dashboardPort: 8585 };
   const MIN_POLL_SECONDS = 5;
-  const README = 'https://github.com/rummeyer/homebridge-raspberry-monitor#restarting-a-pi';
-  const README_SCRIPTS = 'https://github.com/rummeyer/homebridge-raspberry-monitor#scripts';
   const SENSORS = [
     ['temperature', 'Temperature', 'The CPU temperature'],
     ['alarm', 'Alarm', 'A leak sensor for when something is wrong'],
@@ -26,7 +24,6 @@
     ['cpu', 'CPU', 'A fan whose speed is the CPU load'],
     ['memory', 'Memory', 'A fan whose speed is the memory in use'],
     ['storage', 'Storage', 'A humidity sensor: how full it is'],
-    ['restart', 'Restart', 'A switch that restarts the Pi', false],
     ['updates', 'Updates', 'A sensor: are updates waiting? Looks hourly, installs nothing', false],
   ];
   const ALARMS = [
@@ -35,7 +32,6 @@
     ['power', 'The power supply is too weak'],
     ['storage', 'The storage is nearly full'],
     ['offline', 'It does not answer (over SSH)'],
-    ['script', 'A script fails'],
   ];
   /** What only a Pi with a host has. */
   const LOGIN = ['port', 'username', 'password', 'privateKey', 'hostKey'];
@@ -47,10 +43,6 @@
   .rm-section > h6 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; opacity: .65; margin-bottom: .5rem; }
   .rm-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .75rem 1rem; }
   .rm-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: .35rem 1rem; }
-  .rm-script { display: grid; grid-template-columns: auto minmax(7rem, 1fr) minmax(12rem, 2.4fr) auto auto; gap: .5rem .75rem; align-items: center; margin-bottom: .5rem; }
-  @media (max-width: 36rem) { .rm-script { grid-template-columns: auto 1fr auto; } .rm-command { grid-column: 2 / -1; } .rm-sudo { grid-column: 2; } }
-  .rm-script .form-check { margin-bottom: 0; }
-  .rm-off input[type=text] { opacity: .5; }
   .rm-help { font-size: .78rem; opacity: .65; margin-top: .2rem; }
   .rm-error { font-size: .78rem; color: #d64545; margin-top: .2rem; }
   .rm-more input::placeholder, .rm-section input::placeholder { font-style: italic; opacity: .45; }
@@ -338,69 +330,7 @@
             limit(pi, 'Storage nearly full from (%)', 'maxStorage', 10, 100)),
           el('details', { class: 'rm-more mt-3', open: Boolean(pi.alarms) },
             el('summary', {}, 'Alarm triggers'),
-            checks(pi, 'alarms', ALARMS))),
-        scripts(pi));
-
-    }
-
-    /** The Pi's scripts, a line each; one without a name or a command does nothing yet. */
-    function scripts(pi) {
-      const list = Array.isArray(pi.scripts) ? pi.scripts : [];
-      const keep = () => {
-        if (list.length) {
-          pi.scripts = list;
-        } else {
-          delete pi.scripts;
-        }
-        changed();
-      };
-      const box = el('div', { class: 'rm-section' });
-      const show = () => box.replaceChildren(...[
-        el('h6', {}, 'Scripts'),
-        ...list.map((script, index) => {
-          const set = (key) => (value) => {
-            setOrDrop(script, key, value.trim(), undefined);
-            keep();
-          };
-          const name = text(script.name, 'Update', set('name'));
-          const command = text(script.command, 'systemctl start pi-update.service', set('command'));
-          name.setAttribute('aria-label', 'Name');
-          command.setAttribute('aria-label', 'Command');
-          command.classList.add('rm-command');
-          const enabled = check(`rm-script-on-${index}`, '', script.enabled !== false, (on) => {
-            setOrDrop(script, 'enabled', on, true);
-            line.classList.toggle('rm-off', !on);
-            keep();
-          });
-          const tick = enabled.querySelector('input');
-          tick.title = 'Off: no switch and no button, until it is on again';
-          tick.setAttribute('aria-label', 'On');
-          const sudo = check(`rm-script-${index}`, 'sudo', script.sudo === true, (on) => {
-            setOrDrop(script, 'sudo', on, false);
-            keep();
-          });
-          sudo.classList.add('rm-sudo');
-          const line = el('div', { class: script.enabled === false ? 'rm-script rm-off' : 'rm-script' }, enabled, name, command, sudo,
-            askTwice(el('button', { type: 'button', class: 'btn btn-sm btn-outline-danger' }, 'Delete'), () => {
-              list.splice(index, 1);
-              keep();
-              show();
-            }));
-          return line;
-        }),
-        el('button', {
-          type: 'button', class: 'btn btn-sm btn-primary',
-          onclick: () => {
-            list.push({});
-            keep();
-            show();
-            box.querySelector('.rm-script:last-of-type input[type=text]')?.focus();
-          },
-        }, '+ Add script'),
-        el('div', { class: 'rm-help' }, 'Each is a switch that runs a command on the Pi; untick one to take it away for a while. ', el('a', { href: README_SCRIPTS, target: '_blank', rel: 'noopener' }, 'sudo needs a right first')),
-      ]);
-      show();
-      return box;
+            checks(pi, 'alarms', ALARMS))));
     }
 
     /** The dashboard's address while it is switched on: this machine's, or the one the Homebridge UI was opened with. */
@@ -426,11 +356,7 @@
           field('Dashboard port', number(config.dashboardPort, String(DEFAULTS.dashboardPort), (value) => {
             put(config, 'dashboardPort', wholeOrUndefined(value), DEFAULTS.dashboardPort);
             showDashboardLink();
-          }))),
-        el('div', { class: 'rm-grid mt-3' },
-          checkField('rm-dashboard-restart', 'Buttons on the dashboard', config.dashboardRestart === true, (on) => put(config, 'dashboardRestart', on, false),
-            'Restart and your scripts, only for devices on the home network.',
-            el('div', { class: 'rm-help' }, el('a', { href: README, target: '_blank', rel: 'noopener' }, 'How to allow it'))),
+          })),
           limit(config, 'Read every (s)', 'pollSeconds', MIN_POLL_SECONDS, 3600)));
     }
 
