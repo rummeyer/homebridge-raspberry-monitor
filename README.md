@@ -34,7 +34,7 @@ between 60 and 72 °C.
 This plugin would have told me: when the **fan stops** or the Pi gets **too
 hot**, an alarm reaches your phone as a **critical alert** from HomeKit. It also
 goes off when the **power supply** is too weak, the **SD card or SSD** is nearly
-full, or another Pi **does not answer**.
+full or failing, a **service** has failed, or another Pi **does not answer**.
 
 **Nothing to install on a Pi.** Everything comes from files Linux keeps anyway,
 and from `vcgencmd`, which is part of Raspberry Pi OS. The Pi Homebridge runs
@@ -43,7 +43,7 @@ cloud, no administrator rights: the plugin only reads, and never changes
 anything on a Pi. And a **dashboard** shows it all in the look of Apple's Home app.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/dashboard-home.png" alt="The dashboard in the Home look with two Raspberry Pis, each with tiles for the alarm, temperature, fan, CPU, memory, storage and power supply" width="760">
+  <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/dashboard-home.png" alt="The dashboard in the Home look with two Raspberry Pis, each with tiles for the alarm, temperature, fan, CPU, memory, storage, power, network and services" width="760">
 </p>
 
 ## Contents
@@ -86,11 +86,18 @@ The main part, for the Pi as one tile, is **Fan Speed**, or **CPU** without a fa
 | **Too hot** | 80 °C or more, or the CPU slowed down by heat, for 30 s | 5 °C below the limit |
 | **Low voltage** | At once | After 5 minutes without |
 | **Storage nearly full** | 90 % or more | 2 % below the limit |
+| **Storage read-only** | At once | Once it can be written to again |
+| **A service failed** | After 30 s | Once it runs again |
 | **Does not answer** | Another Pi is silent for 3 minutes | Once it answers |
 
 The reason is in the log and on the dashboard. The limits are in the settings,
 and each reason can be switched off there, under *Alarm triggers*. Switch **The fan
 stops** off for a fan that has no speed signal: it always reports 0 turns.
+
+**Storage read-only** is what Linux does when an SD card or SSD fails: everything
+seems to run on, until the next restart. Make a backup at once. Switch it off for
+a Pi set up read-only on purpose. A failed service is named; `systemctl status
+<name>` on the Pi says more, and `sudo systemctl reset-failed` clears an old one.
 
 The Pi Homebridge runs on cannot report that it is off or has crashed. For
 that, watch it from another machine.
@@ -117,6 +124,16 @@ forward the port to the internet.
   &nbsp;
   <img src="https://raw.githubusercontent.com/rummeyer/homebridge-raspberry-monitor/main/docs/dashboard-dark.png" alt="The dashboard in dark mode" height="420">
 </p>
+
+Beyond what is in the Home app, it shows:
+
+| Tile | |
+| --- | --- |
+| **Power supply** | Whether the voltage is stable |
+| **Power draw** | What the chips on the board draw, in watts, without USB devices. Only on a Raspberry Pi 5. |
+| **Network** | Received and sent, over all network cards |
+| **Services** | Whether all are running, or which failed |
+| **CPU**, **Memory** | Also the CPU's clock, and what is swapped out |
 
 ## Requirements
 
@@ -178,7 +195,7 @@ one, read over SSH.
 | `privateKey` | none | The path of a key on the Homebridge machine, without a passphrase, in place of a password |
 | `hostKey` | the first seen | See below |
 | `sensors` | all on | `temperature`, `alarm`, `fan`, `cpu`, `memory`, `storage`; and `updates`, which is off |
-| `alarms` | all on | `fan`, `heat`, `power`, `storage`, `offline` |
+| `alarms` | all on | `fan`, `heat`, `power`, `storage`, `readOnly`, `services`, `offline` |
 | `maxTemperature` | `80` | Too hot from, in °C |
 | `maxStorage` | `90` | Nearly full from, in % |
 

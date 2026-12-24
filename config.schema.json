@@ -125,6 +125,16 @@
                   "type": "boolean",
                   "default": true
                 },
+                "readOnly": {
+                  "title": "The storage can only be read, as when it fails",
+                  "type": "boolean",
+                  "default": true
+                },
+                "services": {
+                  "title": "A service has failed",
+                  "type": "boolean",
+                  "default": true
+                },
                 "offline": {
                   "title": "Another Pi does not answer",
                   "type": "boolean",
@@ -226,6 +236,8 @@
             "pis[].alarms.heat",
             "pis[].alarms.power",
             "pis[].alarms.storage",
+            "pis[].alarms.readOnly",
+            "pis[].alarms.services",
             "pis[].alarms.offline",
             {
               "type": "flex",

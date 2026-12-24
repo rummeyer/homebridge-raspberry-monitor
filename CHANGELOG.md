@@ -6,6 +6,13 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Two alarms: when the storage can only be read, as when an SD card or SSD
+  fails, and when a service has failed, with its name. Both are on at first.
+- On the dashboard: the power draw of a Raspberry Pi 5, the network traffic, the
+  services, the CPU's clock and what is swapped out.
+
 ### Changed
 
 - Fan Speed is the accessory's first and main part, or CPU on a Pi without a

@@ -32,6 +32,10 @@ export interface Alarms {
   power: boolean;
   /** The SD card or SSD is nearly full. */
   storage: boolean;
+  /** The system can no longer write to its SD card or SSD. */
+  readOnly: boolean;
+  /** A service of the system has failed. */
+  services: boolean;
   /** Another Pi does not answer. */
   offline: boolean;
 }
@@ -88,6 +92,8 @@ export const DEFAULT_ALARMS: Alarms = {
   heat: true,
   power: true,
   storage: true,
+  readOnly: true,
+  services: true,
   offline: true,
 };
 

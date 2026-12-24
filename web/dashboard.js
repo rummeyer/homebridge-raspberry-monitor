@@ -1,7 +1,8 @@
 /**
  * The dashboard's script: asks the plugin what each Pi reads every few
  * seconds and draws a section per Pi with a tile per thing
- * — alarm, temperature, fan, CPU, memory, storage, power supply and updates.
+ * — alarm, temperature, fan, CPU, memory, storage, power supply,
+ * power draw, network, services and updates.
  *
  * Everything the plugin sends is put in as text, never as HTML.
  */
@@ -13,7 +14,8 @@
   const T = {
     home: 'Home', alarm: 'Alarm', fine: 'All is well', trouble: 'Needs attention', temperature: 'Temperature', normal: 'Normal', hot: 'Too hot',
     slowed: 'CPU slowed down', fan: 'Fan', stopped: 'Does not turn', resting: 'Not needed now', driven: 'Speed', noFan: 'No fan found',
-    cpu: 'CPU', load: 'Load', memory: 'Memory', inUse: 'In use', of: 'of', storage: 'Storage', used: 'used', full: 'Nearly full',
+    cpu: 'CPU', load: 'Load', memory: 'Memory', inUse: 'In use', of: 'of', storage: 'Storage', used: 'used', full: 'Nearly full', readOnly: 'Read-only: may be failing', swap: 'swap', draw: 'Power draw', board: 'The board, without USB',
+    network: 'Network', sent: 'sent', services: 'Services', allRun: 'All are running', failed: 'failed',
     supply: 'Power supply', supplyFine: 'Voltage is stable', weak: 'Low voltage', up: 'up', unknown: '–', noReadings: 'No readings yet', lastKnown: 'Last known', offline: 'Does not answer', noPis: 'No Raspberry Pi set up yet.',
     updated: 'Updated', unreachable: 'The plugin cannot be reached.', days: 'd', hours: 'h', minutes: 'min',
     updates: 'Updates', upToDate: 'Up to date', waiting: 'Waiting',
@@ -27,6 +29,9 @@
     memory: '<rect x="2.5" y="7" width="19" height="10" rx="1.5"/><path d="M6 7v10M10 7v10M14 7v10M18 7v10"/>',
     storage: '<path d="M7 3h8l4 4v13a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M9.5 6.5v3M12.5 6.5v3M15.5 8v1.5"/>',
     updates: '<path d="M12 3.5v11"/><path d="M7.5 10.5 12 15l4.5-4.5"/><path d="M4.5 17v2.5a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1V17"/>',
+    draw: '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3.5a6 6 0 0 1-12 0z"/><path d="M12 17.5V21"/>',
+    network: '<path d="M8 20V5M8 5 4.5 8.5M8 5l3.5 3.5"/><path d="M16 4v15M16 19l-3.5-3.5M16 19l3.5-3.5"/>',
+    services: '<rect x="3.5" y="4" width="17" height="6.5" rx="1.5"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="1.5"/><path d="M7 7.2h.01M7 16.7h.01M11 7.2h6M11 16.7h6"/>',
     supply: '<path d="M13 2.5 5 13.5h6l-1 8 8-11h-6z"/>',
   };
 
@@ -71,6 +76,10 @@
   const gigabytes = (bytes) => (bytes >= 1e12 ? `${(bytes / 1e12).toFixed(1)} TB` : `${(bytes / 1e9).toFixed(0)} GB`);
   const gibibytes = (bytes) => `${Math.round(bytes / 2 ** 30)} GB`;
 
+  /** Memory swapped out: "95 MB", "1.2 GB". */
+  const swapped = (bytes) => (bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(1)} GB` : `${Math.round(bytes / 2 ** 20)} MB`);
+  const megabits = (bits) => (bits >= 1e7 ? String(Math.round(bits / 1e6)) : (bits / 1e6).toFixed(1));
+
   function uptime(seconds) {
     const days = Math.floor(seconds / 86400);
     const hours = Math.floor((seconds % 86400) / 3600);
@@ -112,22 +121,39 @@
         state: slowed ? T.slowed : wrong.has('heat') ? T.hot : pi.online ? T.normal : T.lastKnown, kind: wrong.has('heat') ? 'trouble' : slowed ? 'busy' : stale,
       }),
       fanTile(r.fan, wrong.has('fan'), pi.online),
-      tile({ iconName: 'cpu', name: T.cpu, value: r.cpu, unit: '%', state: pi.online ? T.load : T.lastKnown, kind: stale, bar: r.cpu ?? 0 }),
+      tile({ iconName: 'cpu', name: T.cpu, value: r.cpu, unit: '%', state: !pi.online ? T.lastKnown : r.clock ? `${T.load} · ${(r.clock.now / 1000).toFixed(1)} GHz` : T.load, kind: stale, bar: r.cpu ?? 0 }),
       tile({
         iconName: 'memory', name: T.memory, value: r.memory, unit: '%',
-        state: r.memoryBytes ? `${T.inUse} ${T.of} ${gibibytes(r.memoryBytes)}` : T.inUse, kind: stale, bar: r.memory ?? 0,
+        state: `${r.memoryBytes ? `${T.of} ${gibibytes(r.memoryBytes)}` : T.inUse}${r.swapBytes ? ` · ${swapped(r.swapBytes)} ${T.swap}` : ''}`, kind: stale, bar: r.memory ?? 0,
       }),
     );
     if (r.storage) {
       const { usedPercent, usedBytes, totalBytes } = r.storage;
+      const bad = r.readOnly || wrong.has('storage');
       tiles.append(tile({
         iconName: 'storage', name: T.storage, value: usedPercent, unit: `% ${T.used}`,
-        state: wrong.has('storage') ? T.full : `${gigabytes(usedBytes)} ${T.of} ${gigabytes(totalBytes)}`, kind: wrong.has('storage') ? 'trouble' : stale, bar: usedPercent,
+        state: r.readOnly ? T.readOnly : bad ? T.full : `${gigabytes(usedBytes)} ${T.of} ${gigabytes(totalBytes)}`, kind: bad ? 'trouble' : stale, bar: usedPercent,
       }));
     }
     if (r.throttling) {
       const low = weak || wrong.has('power');
       tiles.append(tile({ iconName: 'supply', name: T.supply, value: low ? '!' : '✓', state: low ? T.weak : T.supplyFine, kind: low ? 'trouble' : stale }));
+    }
+    if (r.watts !== undefined) {
+      tiles.append(tile({ iconName: 'draw', name: T.draw, value: r.watts.toFixed(1), unit: 'W', state: pi.online ? T.board : T.lastKnown, kind: stale }));
+    }
+    if (r.network) {
+      tiles.append(tile({
+        iconName: 'network', name: T.network, value: megabits(r.network.down), unit: 'Mbit/s',
+        state: pi.online ? `${megabits(r.network.up)} Mbit/s ${T.sent}` : T.lastKnown, kind: stale,
+      }));
+    }
+    if (r.failedServices) {
+      const failed = r.failedServices.length;
+      tiles.append(tile({
+        iconName: 'services', name: T.services, value: failed || '✓', unit: failed ? T.failed : undefined,
+        state: failed ? r.failedServices.join(', ') : pi.online ? T.allRun : T.lastKnown, kind: failed ? 'trouble' : stale,
+      }));
     }
     if (pi.updates !== undefined) {
       tiles.append(tile({ iconName: 'updates', name: T.updates, value: pi.updates || '✓', state: pi.updates ? T.waiting : T.upToDate, kind: stale }));

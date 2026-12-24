@@ -7,9 +7,9 @@
 import type { PiConfig } from './config.ts';
 import type { Readings } from './readings.ts';
 
-export type Reason = 'fan' | 'heat' | 'power' | 'storage' | 'offline';
+export type Reason = 'fan' | 'heat' | 'power' | 'storage' | 'readOnly' | 'services' | 'offline';
 
-/** How long a stopped fan or the heat has to last before it is an alarm. */
+/** How long a stopped fan, the heat or a failed service has to last before it is an alarm. */
 export const HOLD_MS = 30_000;
 /** How long another Pi may be silent: longer than a restart takes. */
 export const OFFLINE_MS = 3 * 60_000;
@@ -40,7 +40,7 @@ export class AlarmTracker {
   }
 
   update(readings: Readings): void {
-    const { at, fan, temperature, throttling, storage } = readings;
+    const { at, fan, temperature, throttling, storage, readOnly, failedServices } = readings;
     const { alarms, maxTemperature, maxStorage } = this.#config;
     this.#judge('offline', false, false, 0, at, '');
 
@@ -66,6 +66,13 @@ export class AlarmTracker {
     if (alarms.storage) {
       const used = storage?.usedPercent;
       this.#judge('storage', used !== undefined && used >= maxStorage, used !== undefined && used > maxStorage - FREED_BY, 0, at, `The storage is ${used} % full`);
+    }
+    if (alarms.readOnly) {
+      this.#judge('readOnly', readOnly === true, false, 0, at, 'The storage can only be read: it may be failing');
+    }
+    if (alarms.services) {
+      const failed = failedServices ?? [];
+      this.#judge('services', failed.length > 0, false, HOLD_MS, at, `Failed: ${failed.join(', ')}`);
     }
   }
 

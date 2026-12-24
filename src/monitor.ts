@@ -12,7 +12,7 @@ import type { PiConfig } from './config.ts';
 import type { Pi } from './pi.ts';
 import type { Readings } from './readings.ts';
 
-const REASONS: Reason[] = ['fan', 'heat', 'power', 'storage', 'offline'];
+const REASONS: Reason[] = ['fan', 'heat', 'power', 'storage', 'readOnly', 'services', 'offline'];
 
 /** How often to look for updates. */
 export const UPDATES_EVERY_MS = 60 * 60_000;

@@ -37,28 +37,42 @@ function command(name: string, script: string): void {
   writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
   chmodSync(join(bin, name), 0o755);
 }
-command('vcgencmd', 'echo throttled=0xe0006');
+command('vcgencmd', `case "$1" in
+get_throttled) echo throttled=0xe0006 ;;
+pmic_read_adc) echo "   VDD_CORE_A current(7)=2.00000000A"; echo "   VDD_CORE_V volt(15)=0.90000000V"; echo "     EXT5V_V volt(24)=5.14292000V" ;;
+esac`);
+command('systemctl', 'echo "broken.service loaded failed failed Something broken"');
 process.env.PATH = `${bin}${delimiter}${process.env.PATH}`;
 
 const HEALTHY = {
   model: 'Raspberry Pi 5 Model B Rev 1.0',
   serial: '00000000deadbeef',
   system: 'Debian GNU/Linux 12 (bookworm)',
-  uptimeSeconds: 7345.12,
+  uptimeSeconds: 7355.12,
   temperature: 59.9,
   fan: { rpm: 3814, drive: 49 },
   cpu: 25,
   memory: 31,
   memoryBytes: 8256448 * 1024,
+  swapBytes: 97280 * 1024,
   throttling: { underVoltage: false, slowed: true },
+  clock: { now: 1500, max: 2400 },
+  watts: 1.8,
+  network: { down: 8_000_000, up: 800_000 },
+  readOnly: false,
+  failedServices: ['broken'],
   at: 42,
 };
 
 async function readsAll(shell: Shell): Promise<void> {
   const root = files();
   const pi = new Pi(shell, { root, now: () => 42 });
-  assert.equal((await pi.read()).cpu, undefined, 'the load needs two readings');
-  piFiles({ '/proc/stat': 'cpu  17862 0 3836 208967 27511 0 140 0 0 0\n' }, root);
+  const first = await pi.read();
+  assert.deepEqual([first.cpu, first.network], [undefined, undefined], 'the load and the traffic need two readings');
+  piFiles({
+    '/proc/stat': 'cpu  17862 0 3836 208967 27511 0 140 0 0 0\n', '/proc/uptime': '7355.12 1\n',
+    '/sys/class/net/eth0/statistics/rx_bytes': '11000000\n', '/sys/class/net/eth0/statistics/tx_bytes': '1500000\n',
+  }, root);
   const { storage, ...read } = await pi.read();
   assert.deepEqual(read, HEALTHY);
   assert.ok(storage && storage.usedPercent >= 0 && storage.usedPercent <= 100 && storage.totalBytes > 0);
@@ -72,6 +86,7 @@ test('without a fan, or not a Pi at all: undefined, not an error', async () => {
   const nothing = await new Pi(new LocalShell(), { root: files({ '/x': '' }) }).read();
   assert.equal(nothing.temperature, undefined);
   assert.equal(nothing.model, undefined);
+  assert.deepEqual([nothing.clock, nothing.network, nothing.readOnly, nothing.swapBytes], [undefined, undefined, undefined, undefined]);
 });
 
 test('a dip in the voltage between two readings is not missed', async () => {

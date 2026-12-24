@@ -63,9 +63,10 @@ test('limits from the settings, and each alarm can be switched off', () => {
   assert.equal(run([[0, { temperature: 66 }], [30, { temperature: 66 }]], { maxTemperature: 65 })[1]!.length, 1);
   const bad = {
     ...stopped, temperature: 90, throttling: { underVoltage: true, slowed: true }, storage: { usedBytes: 1, totalBytes: 1, usedPercent: 99 },
+    readOnly: true, failedServices: ['docker'],
   };
-  assert.equal(run([[0, bad], [30, bad]])[1]!.length, 4);
-  assert.deepEqual(run([[0, bad], [30, bad]], { alarms: { fan: false, heat: false, power: false, storage: false } })[1], []);
+  assert.equal(run([[0, bad], [30, bad]])[1]!.length, 6);
+  assert.deepEqual(run([[0, bad], [30, bad]], { alarms: { fan: false, heat: false, power: false, storage: false, readOnly: false, services: false } })[1], []);
 });
 
 test('another Pi that is silent, for 3 minutes; what was about to be an alarm is forgotten', () => {
@@ -83,4 +84,11 @@ test('another Pi that is silent, for 3 minutes; what was about to be an alarm is
   off.silent(0);
   off.silent(900_000);
   assert.deepEqual(off.problems, []);
+});
+
+test('a storage that can only be read, at once; a failed service after 30 s, until it runs again', () => {
+  assert.deepEqual(run([[0, { readOnly: true }], [15, { readOnly: false }]]), [['The storage can only be read: it may be failing'], []]);
+  const failed = (...failedServices: string[]) => ({ failedServices });
+  assert.deepEqual(run([[0, failed('docker')], [15, failed('docker')], [30, failed('docker', 'deconz')], [45, failed()]]), [[], [], ['Failed: docker, deconz'], []]);
+  assert.deepEqual(run([[0, failed('docker')], [15, failed()], [30, failed('docker')]]), [[], [], []]);
 });

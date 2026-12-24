@@ -31,6 +31,8 @@
     ['heat', 'It gets too hot'],
     ['power', 'The power supply is too weak'],
     ['storage', 'The storage is nearly full'],
+    ['readOnly', 'The storage can only be read'],
+    ['services', 'A service has failed'],
     ['offline', 'It does not answer (over SSH)'],
   ];
   /** What only a Pi with a host has. */
