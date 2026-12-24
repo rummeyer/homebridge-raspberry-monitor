@@ -6,6 +6,8 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.3] — 2026-12-24
+
 ### Fixed
 
 - Over SSH: after a command that got no answer in time, the next one could fail
