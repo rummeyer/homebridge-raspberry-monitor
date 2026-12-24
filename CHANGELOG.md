@@ -6,6 +6,11 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.0] — 2026-12-24
+
+The first stable version, on npm: what it does and its settings are those of
+0.6.3, and stay compatible from here on.
+
 ## [0.6.3] — 2026-12-24
 
 ### Fixed
