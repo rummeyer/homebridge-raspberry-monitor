@@ -9,6 +9,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/homebridge/homebridge/wiki/Verified-Plugins"><img src="https://img.shields.io/badge/homebridge-verified-blueviolet?color=%23491F59" alt="verified by Homebridge"></a>
   <a href="https://www.npmjs.com/package/homebridge-raspberry-monitor"><img src="https://img.shields.io/npm/v/homebridge-raspberry-monitor?label=npm" alt="npm"></a>
   <a href="https://www.npmjs.com/package/homebridge-raspberry-monitor"><img src="https://img.shields.io/npm/dt/homebridge-raspberry-monitor" alt="Downloads"></a>
   <a href="https://github.com/rummeyer/homebridge-raspberry-monitor/actions/workflows/build.yml"><img src="https://github.com/rummeyer/homebridge-raspberry-monitor/actions/workflows/build.yml/badge.svg" alt="CI"></a>

@@ -4,6 +4,7 @@
  * needs nothing installed.
  */
 import { execFile } from 'node:child_process';
+import type { ExecFileException } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
@@ -20,10 +21,24 @@ export const TIMEOUT_MS = 10_000;
 /** How long to leave a Pi alone that refused the login: asked every few seconds, it may lock the address out. */
 export const REFUSED_MS = 5 * 60_000;
 
+const noAnswer = (timeoutMs: number): Error => new Error(`no answer within ${timeoutMs / 1000} s`);
+
+/** Why a command failed, in short: Node's own message has the whole script in it. */
+function failure(error: ExecFileException, timeoutMs: number): Error {
+  if (typeof error.code === 'number') {
+    return new Error(`the command ended with ${error.code}`);
+  }
+  if (error.killed) {
+    return noAnswer(timeoutMs);
+  }
+  // Without a signal it never ran, or wrote too much: that message is short.
+  return error.signal ? new Error(`the command was ended by ${error.signal}`) : error;
+}
+
 export class LocalShell implements Shell {
   run(command: string, timeoutMs = TIMEOUT_MS): Promise<string> {
     return new Promise((resolve, reject) => {
-      execFile('sh', ['-c', command], { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => (error ? reject(error) : resolve(stdout)));
+      execFile('sh', ['-c', command], { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => (error ? reject(failure(error, timeoutMs)) : resolve(stdout)));
     });
   }
 
@@ -75,7 +90,7 @@ export class SshShell implements Shell {
       const timer = setTimeout(() => {
         this.#forget(connection);
         client.destroy();
-        done(new Error(`no answer within ${timeoutMs / 1000} s`));
+        done(noAnswer(timeoutMs));
       }, timeoutMs);
       const done = (error?: Error): void => {
         clearTimeout(timer);

@@ -103,8 +103,11 @@ test('one shell for both, or another for what takes long: both are closed', () =
 });
 
 test('a command that fails on this machine is an error', async () => {
-  await assert.rejects(new LocalShell().run('exit 3'));
-  await assert.rejects(new LocalShell().run('sleep 5', 100));
+  const local = new LocalShell();
+  await assert.rejects(local.run('exit 3'), { message: 'the command ended with 3' });
+  await assert.rejects(local.run('sleep 5', 100), { message: 'no answer within 0.1 s' });
+  await assert.rejects(local.run('kill -9 $$'), { message: 'the command was ended by SIGKILL' });
+  await assert.rejects(local.run('head -c 17000000 /dev/zero'), { message: 'stdout maxBuffer length exceeded' });
 });
 
 test('updates waiting: counted with apt, unknown without', async () => {

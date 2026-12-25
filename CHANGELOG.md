@@ -6,6 +6,14 @@ adheres to [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.0.1] — 2026-12-25
+
+### Fixed
+
+- A reading that fails on the Homebridge machine itself is logged in one short
+  line, such as "no answer within 10 s", as over SSH. It had the whole shell
+  script in it.
+
 ## [1.0.0] — 2026-12-24
 
 The first stable version, on npm: what it does and its settings are those of
